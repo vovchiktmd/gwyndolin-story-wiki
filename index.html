@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dark Souls — Gwyndolin Story: The Remake Wiki</title>
+  <link rel="icon" type="image/png" href="assets/banners/icon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="bg-atmosphere" aria-hidden="true"></div>
+
+  <!-- STICKY HEADER -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a href="#home" class="brand" id="brandLink">
+        <img src="assets/banners/icon.png" alt="Gwyndolin Story Icon" class="brand-icon pixel" />
+        <div class="brand-text">
+          <span class="brand-title" id="uiSiteTitle">GWYNDOLIN STORY</span>
+          <span class="brand-sub" id="uiSiteSub">THE REMAKE (VER. 4.0) WIKI</span>
+        </div>
+      </a>
+
+      <div class="search-wrap">
+        <span class="search-icon" aria-hidden="true">⌕</span>
+        <input type="search" id="globalSearch" class="search-input" autocomplete="off" placeholder="Search items, bosses, recipes, lore..." />
+        <button id="clearSearchBtn" class="search-clear hidden" type="button" title="Clear">✕</button>
+      </div>
+
+      <div class="lang-switcher" role="group" aria-label="Language">
+        <button class="lang-btn" data-lang="en">EN</button>
+        <button class="lang-btn" data-lang="ru">RU</button>
+        <button class="lang-btn" data-lang="es">ES</button>
+        <button class="lang-btn" data-lang="zh">中文</button>
+      </div>
+    </div>
+
+    <nav class="main-nav" id="mainNav" aria-label="Primary Navigation">
+      <button class="nav-tab active" data-tab="home" id="tab-home">Overview</button>
+      <button class="nav-tab" data-tab="story" id="tab-story">Story &amp; Lore</button>
+      <button class="nav-tab" data-tab="bosses" id="tab-bosses">Bosses &amp; Enemies</button>
+      <button class="nav-tab" data-tab="items" id="tab-items">Equipment &amp; Items</button>
+      <button class="nav-tab" data-tab="anorlondo" id="tab-anorlondo">Anor Londo &amp; NPC</button>
+      <button class="nav-tab" data-tab="buffs" id="tab-buffs">Buffs &amp; Debuffs</button>
+    </nav>
+  </header>
+
+  <!-- MAIN CONTENT CONTAINER -->
+  <main class="container" id="appRoot"></main>
+
+  <!-- FOOTER -->
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div class="footer-ornament">✦ ─────────── ☾ ─────────── ✦</div>
+      <p id="uiFooterNote">Dark Souls — Gwyndolin Story Remake (ver. 4.0) • Developed by Vovchik</p>
+      <div class="footer-links">
+        <a href="https://steamcommunity.com/sharedfiles/filedetails/?id=3769605422" target="_blank" rel="noopener">Steam Workshop</a>
+        <span>•</span>
+        <a href="https://www.paypal.com/donate/?hosted_button_id=Q5HGLK563T7RL" target="_blank" rel="noopener">PayPal Donate</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- DARKMOON ITEM INSPECTOR MODAL -->
+  <div class="modal-backdrop hidden" id="itemModal" role="dialog" aria-modal="true">
+    <div class="modal-frame">
+      <button class="modal-close" id="modalCloseBtn" type="button" aria-label="Close">✕</button>
+      <div id="modalBody"></div>
+    </div>
+  </div>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

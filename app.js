@@ -1,0 +1,901 @@
+(() => {
+  const DB = window.WIKI_DATA;
+  const itemById = Object.fromEntries(DB.items.map(it => [it.id, it]));
+
+  // Build reverse crafting lookup ("Used In")
+  const usedInMap = {};
+  for (const item of DB.items) {
+    for (const rec of (item.recipes || [])) {
+      for (const ing of rec.ingredients) {
+        if (ing.type === 'mod') {
+          if (!usedInMap[ing.id]) usedInMap[ing.id] = new Set();
+          usedInMap[ing.id].add(item.id);
+        }
+      }
+    }
+  }
+
+  // State
+  let lang = localStorage.getItem('gwyndolin_wiki_lang') || 'en';
+  if (!['en', 'ru', 'es', 'zh'].includes(lang)) lang = 'en';
+  let activeTab = 'home';
+  let activeItemCat = 'all';
+  let activeWeaponSub = 'All';
+  let activeLoreKey = 'LastKnightLetter';
+  let searchQuery = '';
+  let allSpoilersOpen = false;
+  const openSpoilers = new Set();
+
+  // DOM refs
+  const appRoot = document.getElementById('appRoot');
+  const searchInput = document.getElementById('globalSearch');
+  const clearSearchBtn = document.getElementById('clearSearchBtn');
+  const modal = document.getElementById('itemModal');
+  const modalBody = document.getElementById('modalBody');
+  const modalCloseBtn = document.getElementById('modalCloseBtn');
+
+  const T = () => DB.ui[lang] || DB.ui.en;
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+
+  // Convert Terraria [c/HEX:text] tags to styled spans
+  function formatTerrariaText(str) {
+    if (!str) return '';
+    return esc(str).replace(/\[c\/([0-9A-Fa-f]{6}):([^\]]+)\]/g, (_, hex, text) =>
+      `<span style="color:#${hex}">${text}</span>`
+    );
+  }
+
+  function stripTerrariaTags(str) {
+    return String(str || '').replace(/\[c\/[0-9A-Fa-f]{6}:([^\]]+)\]/g, '$1');
+  }
+
+  function formatCoins(priceArr) {
+    if (!priceArr) return '';
+    const [p, g, s, c] = priceArr;
+    const labels = {
+      en: ['p', 'g', 's', 'c'],
+      ru: ['пл.', 'зол.', 'сер.', 'мед.'],
+      es: ['p', 'o', 'p', 'c'],
+      zh: ['铂', '金', '银', '铜']
+    }[lang] || ['p', 'g', 's', 'c'];
+    const parts = [];
+    if (p) parts.push(`<span class="coin-p">${p} ${labels[0]}</span>`);
+    if (g) parts.push(`<span class="coin-g">${g} ${labels[1]}</span>`);
+    if (s) parts.push(`<span class="coin-s">${s} ${labels[2]}</span>`);
+    if (c) parts.push(`<span class="coin-c">${c} ${labels[3]}</span>`);
+    return parts.join(' ');
+  }
+
+  function getVanillaName(id, isGroup = false) {
+    const key = isGroup ? `group:${id}` : id;
+    const entry = DB.vanillaNames[key];
+    return entry ? (entry[lang] || entry.en) : id;
+  }
+
+  function getTileName(tileId) {
+    const entry = DB.tileNames[tileId || 'None'];
+    return entry ? (entry[lang] || entry.en) : tileId;
+  }
+
+  function renderItemSpriteHtml(item, large = false) {
+    if (item.stats && item.stats.animatedFrames === 3) {
+      return `<div class="sprite-anim-3 pixel" style="background-image:url('${item.sprite}')" title="${esc(item.names[lang])}"></div>`;
+    }
+    return `<img src="${item.sprite}" alt="${esc(item.names[lang])}" class="pixel" loading="lazy" />`;
+  }
+
+  function renderNpcCropHtml(src, crop, maxW = 175, maxH = 165) {
+    const attrs = crop.frames
+      ? `data-frames="${crop.frames}" data-frame="${crop.frame || 0}"`
+      : `data-fw="${crop.fw}" data-fh="${crop.fh}" data-y="${crop.y || 0}"`;
+    return `<div class="npc-crop" ${attrs} data-maxw="${maxW}" data-maxh="${maxH}"><img src="${src}" class="pixel" alt="" /></div>`;
+  }
+
+  function hydrateNpcCrops() {
+    document.querySelectorAll('.npc-crop').forEach(box => {
+      const img = box.querySelector('img');
+      if (!img) return;
+      const applyCrop = () => {
+        const nw = img.naturalWidth;
+        const nh = img.naturalHeight;
+        if (!nw || !nh) return;
+        const maxW = Number(box.dataset.maxw) || 175;
+        const maxH = Number(box.dataset.maxh) || 165;
+        let fw, fh, sy;
+        if (box.dataset.frames) {
+          const frames = Number(box.dataset.frames);
+          const frame = Number(box.dataset.frame) || 0;
+          fw = nw;
+          fh = Math.floor(nh / frames);
+          sy = frame * fh;
+        } else {
+          fw = Number(box.dataset.fw) || nw;
+          fh = Number(box.dataset.fh) || nh;
+          sy = Number(box.dataset.y) || 0;
+        }
+        let scale = Math.min(maxW / fw, maxH / fh);
+        if (scale > 2.4) scale = 2.4;
+        box.style.width = `${Math.round(fw * scale)}px`;
+        box.style.height = `${Math.round(fh * scale)}px`;
+        img.style.width = `${Math.round(nw * scale)}px`;
+        img.style.height = `${Math.round(nh * scale)}px`;
+        img.style.marginTop = `${-Math.round(sy * scale)}px`;
+      };
+      if (img.complete && img.naturalWidth) applyCrop();
+      else img.addEventListener('load', applyCrop, { once: true });
+    });
+  }
+
+  // ==========================================================================
+  // RENDERERS PER TAB
+  // ==========================================================================
+  function renderHome() {
+    const t = T();
+    const weaponCount = DB.items.filter(i => i.category === 'weapon').length;
+    return `
+      <section class="darkmoon-panel hero-box">
+        <div>
+          <blockquote class="hero-quote">${esc(t.heroQuote)}</blockquote>
+          <h1 class="hero-title">${esc(t.heroTitle)}</h1>
+          <p class="hero-desc">${esc(t.heroDesc)}</p>
+          <div class="hero-actions">
+            <button class="btn btn-gold" id="heroStoryBtn">📖 ${esc(t.btnStartStory)}</button>
+            <a class="btn btn-outline" href="${DB.meta.steamUrl}" target="_blank" rel="noopener">🎮 ${esc(t.btnSteam)}</a>
+            <a class="btn btn-outline" href="${DB.meta.donateUrl}" target="_blank" rel="noopener">☕ ${esc(t.btnDonate)}</a>
+          </div>
+        </div>
+        <div class="hero-banner-wrap">
+          <img src="${DB.meta.banners.hero}" alt="Gwyndolin Story Remake Banner" class="hero-banner" />
+        </div>
+      </section>
+
+      <section class="stats-grid">
+        <div class="stat-card"><div class="stat-val">${DB.items.length}</div><div class="stat-lbl">${esc(t.statItems)}</div></div>
+        <div class="stat-card"><div class="stat-val">${weaponCount}</div><div class="stat-lbl">${esc(t.statWeapons)}</div></div>
+        <div class="stat-card"><div class="stat-val">${DB.armorSets.length}</div><div class="stat-lbl">${esc(t.statArmor)}</div></div>
+        <div class="stat-card"><div class="stat-val">${DB.bosses.length}</div><div class="stat-lbl">${esc(t.statBosses)}</div></div>
+        <div class="stat-card"><div class="stat-val">${DB.shop.length}</div><div class="stat-lbl">${esc(t.statShop)}</div></div>
+        <div class="stat-card"><div class="stat-val">4</div><div class="stat-lbl">${esc(t.statLangs)}</div></div>
+      </section>
+
+      <div class="section-header">
+        <h1>${esc(t.quickStartTitle)}</h1>
+      </div>
+      <section class="qs-grid">
+        ${t.qsCards.map(c => `
+          <div class="qs-card">
+            <h3><span>${c.icon}</span> ${esc(c.title)}</h3>
+            <p>${esc(c.text)}</p>
+          </div>
+        `).join('')}
+      </section>
+
+      <div class="finale-showcase">
+        <img src="${DB.meta.banners.finale}" alt="Anor Londo Age of Fire" loading="lazy" />
+      </div>
+    `;
+  }
+
+  function renderStory() {
+    const t = T();
+    const q = DB.quests[lang] || DB.quests.en;
+    const questList = [
+      { title: q.GodsCryTitle, task: q.GodsCryTask },
+      { title: q.DivineTreasureTitle, task: q.DivineTreasureTask },
+      { title: q.TruthSearchTitle, task: q.TruthSearchTask },
+      { title: q.DungeonMysteryTitle, task: q.DungeonMysteryTask },
+      { title: q.DeathHuntTitle, task: q.DeathHuntTask },
+    ];
+
+    const loreEntry = DB.lore[activeLoreKey] || DB.lore.LastKnightLetter;
+    const lorePages = loreEntry.pages[lang] || loreEntry.pages.en;
+
+    return `
+      <div class="section-header">
+        <h1>${esc(t.storyTitle)}</h1>
+        <p>${esc(t.storySub)}</p>
+      </div>
+
+      <div class="story-toolbar">
+        <button class="btn btn-outline" id="toggleAllSpoilersBtn">🔓 ${esc(t.toggleAllSpoilers)}</button>
+      </div>
+
+      <div class="story-timeline">
+        ${DB.story.map(step => {
+          const isOpen = !step.spoiler || allSpoilersOpen || openSpoilers.has(step.num);
+          return `
+            <article class="darkmoon-panel story-step">
+              <div class="story-step-head">
+                <span class="step-num">${step.num}</span>
+                <h3>${esc(step.title[lang] || step.title.en)}</h3>
+              </div>
+              ${step.spoiler ? `
+                <button class="spoiler-toggle" data-step="${step.num}">
+                  ${isOpen ? '👁 ' + esc(t.spoilerHide) : '🔒 ' + esc(t.spoilerLabel)}
+                </button>
+              ` : ''}
+              <div class="${isOpen ? '' : 'hidden'}">
+                <p class="story-body">${esc(step.body[lang] || step.body.en)}</p>
+                <div class="drop-chips">
+                  ${(step.items || []).map(id => {
+                    const it = itemById[id];
+                    if (!it) return '';
+                    return `<button class="drop-chip" data-open-item="${it.id}">
+                      <img src="${it.sprite}" class="pixel" alt="" />
+                      <span class="rare-${it.stats.rare || 'White'}">${esc(it.names[lang] || it.names.en)}</span>
+                    </button>`;
+                  }).join('')}
+                </div>
+              </div>
+            </article>
+          `;
+        }).join('')}
+      </div>
+
+      <div class="section-header">
+        <h1>${esc(t.questsHeader)}</h1>
+      </div>
+      <div class="quest-grid">
+        ${questList.map((qs, idx) => `
+          <div class="quest-card">
+            <h4>${idx + 1}. ${esc(qs.title)}</h4>
+            <p>${esc(qs.task)}</p>
+          </div>
+        `).join('')}
+      </div>
+
+      <div class="section-header">
+        <h1>${esc(t.loreHeader)}</h1>
+        <p>${esc(t.loreSub)}</p>
+      </div>
+      <div class="lore-tabs">
+        ${Object.entries(DB.lore).map(([k, entry]) => `
+          <button class="filter-pill ${activeLoreKey === k ? 'active' : ''}" data-lore="${k}">
+            📜 ${esc(entry.titles[lang] || entry.titles.en)}
+          </button>
+        `).join('')}
+      </div>
+      <div class="darkmoon-panel lore-reader">
+        ${lorePages.map((pg, idx) => `
+          <div class="lore-page">
+            ${lorePages.length > 1 ? `<span class="lore-page-tag">Chapter / Page ${idx + 1}</span>` : ''}
+            ${esc(pg)}
+          </div>
+        `).join('')}
+      </div>
+    `;
+  }
+
+  function renderBosses() {
+    const t = T();
+    return `
+      <div class="section-header">
+        <h1>${esc(t.bossesTitle)}</h1>
+        <p>${esc(t.bossesSub)}</p>
+      </div>
+
+      <div class="boss-list">
+        ${DB.bosses.map(b => `
+          <article class="darkmoon-panel boss-card">
+            <div class="boss-top">
+              <div class="boss-stage">
+                ${b.headSprite ? `<img src="${b.headSprite}" class="boss-head-badge pixel" alt="" />` : ''}
+                ${renderNpcCropHtml(b.sprite, b.crop, 180, 170)}
+              </div>
+              <div>
+                <div class="boss-title-row">
+                  <h2>${esc(b.names[lang] || b.names.en)}</h2>
+                </div>
+                <div class="boss-subtitle">${esc(b.titles[lang] || b.titles.en)}</div>
+
+                <div class="boss-stats-row">
+                  <div class="boss-stat-chip">${esc(t.hp)}: <strong>${esc(b.stats.hp)}</strong></div>
+                  <div class="boss-stat-chip">${esc(t.def)}: <strong>${esc(b.stats.defense)}</strong></div>
+                  <div class="boss-stat-chip">${esc(t.dmg)}: <strong>${esc(b.stats.damage)}</strong></div>
+                </div>
+
+                ${b.summon ? `<div class="boss-summon"><strong>${esc(t.summonLabel)}:</strong> ${esc(b.summon[lang] || b.summon.en)}</div>` : ''}
+
+                <div class="boss-mechanics">
+                  <h4>${esc(t.mechanicsLabel)}</h4>
+                  <ul>
+                    ${(b.mechanics[lang] || b.mechanics.en).map(m => `<li>${esc(m)}</li>`).join('')}
+                  </ul>
+                </div>
+
+                ${b.drops && b.drops.length ? `
+                  <div class="boss-drops">
+                    <h4>${esc(t.dropsLabel)}</h4>
+                    <div class="drop-chips">
+                      ${b.drops.map(d => {
+                        const isVan = d.id.startsWith('vanilla:');
+                        if (isVan) {
+                          const vid = d.id.replace('vanilla:', '');
+                          return `<span class="drop-chip no-click">
+                            <span>${esc(getVanillaName(vid))} ×${esc(d.qty)}</span>
+                            <span class="drop-rate">${esc(d.rate)}</span>
+                          </span>`;
+                        }
+                        const it = itemById[d.id];
+                        if (!it) return '';
+                        return `<button class="drop-chip" data-open-item="${it.id}">
+                          <img src="${it.sprite}" class="pixel" alt="" />
+                          <span class="rare-${it.stats.rare || 'White'}">${esc(it.names[lang] || it.names.en)}</span>
+                          <span>×${esc(d.qty)}</span>
+                          <span class="drop-rate">${esc(d.rate)}</span>
+                        </button>`;
+                      }).join('')}
+                    </div>
+                  </div>
+                ` : ''}
+              </div>
+            </div>
+          </article>
+        `).join('')}
+      </div>
+    `;
+  }
+
+  function renderItemCard(item) {
+    const t = T();
+    const st = item.stats || {};
+    const badges = [];
+    if (st.damage) badges.push(`<span class="badge badge-dmg">${st.damage} ${esc(st.damageType || '')}</span>`);
+    if (st.defense) badges.push(`<span class="badge badge-def">${st.defense} ${esc(t.def)}</span>`);
+    if (st.mana) badges.push(`<span class="badge badge-mana">${st.mana} ${esc(t.mana)}</span>`);
+    if (st.healLife) badges.push(`<span class="badge badge-craft">+${st.healLife} ${esc(t.hp)}</span>`);
+    if (st.foodMinutes) badges.push(`<span class="badge badge-gold">WellFed3 • ${st.foodMinutes}${esc(t.mins)}</span>`);
+    if (item.recipes && item.recipes.length) badges.push(`<span class="badge badge-craft">⚒ Craft</span>`);
+    if (item.shopPrice) badges.push(`<span class="badge badge-gold">🛒 Shop</span>`);
+
+    const snippet = stripTerrariaTags(item.tooltips[lang] || item.tooltips.en || '').split('\n')[0];
+
+    return `
+      <div class="item-card" data-open-item="${item.id}">
+        <div class="sprite-box">${renderItemSpriteHtml(item)}</div>
+        <div class="item-card-body">
+          <div class="item-name rare-${st.rare || 'White'}">${esc(item.names[lang] || item.names.en)}</div>
+          <div class="item-badges">${badges.join('')}</div>
+          <div class="item-snippet">${esc(snippet)}</div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderArmorSetsView() {
+    const t = T();
+    return `
+      <div class="armor-sets-list">
+        ${DB.armorSets.map(set => {
+          const pieces = set.pieces.map(id => itemById[id]).filter(Boolean);
+          const sumDef = pieces.reduce((acc, p) => acc + (p.stats.defense || 0), 0) + (set.bonusDef || 0);
+          const bonusTxt = DB.setBonuses[lang]?.[set.id] || DB.setBonuses.en?.[set.id] || '';
+          const setTitle = DB.armorSetTitles[set.id]?.[lang] || set.id;
+          return `
+            <article class="darkmoon-panel armor-set-card">
+              <div class="armor-set-head">
+                <h3>${esc(setTitle)}</h3>
+                <div class="item-badges">
+                  <span class="badge badge-gold">${set.type === 'combat' ? esc(t.combatSet) : esc(t.vanitySet)}</span>
+                  ${sumDef > 0 ? `<span class="badge badge-def">${esc(t.totalDef)}: ${sumDef}</span>` : ''}
+                </div>
+              </div>
+              <div class="armor-pieces-grid">
+                ${pieces.map(p => renderItemCard(p)).join('')}
+              </div>
+              ${bonusTxt ? `
+                <div class="set-bonus-box">
+                  <span class="set-bonus-title">✦ ${esc(t.setBonusLabel)}</span>
+                  ${formatTerrariaText(bonusTxt)}
+                </div>
+              ` : ''}
+            </article>
+          `;
+        }).join('')}
+      </div>
+    `;
+  }
+
+  function renderItems() {
+    const t = T();
+    const cats = [
+      ['all', t.catAll],
+      ['weapon', t.catWeapons],
+      ['armor', t.catArmor],
+      ['accessory', t.catAccessories],
+      ['consumable', t.catConsumables],
+      ['material', t.catMaterials],
+      ['decor', t.catDecor],
+    ];
+
+    let bodyHtml = '';
+    if (activeItemCat === 'armor') {
+      bodyHtml = renderArmorSetsView();
+    } else {
+      let filtered = DB.items.filter(it => {
+        if (activeItemCat === 'all') return it.category !== 'misc';
+        if (it.category !== activeItemCat) return false;
+        if (activeItemCat === 'weapon' && activeWeaponSub !== 'All') {
+          return it.subCategory === activeWeaponSub;
+        }
+        return true;
+      });
+      bodyHtml = `<div class="item-grid">${filtered.map(renderItemCard).join('')}</div>`;
+    }
+
+    const weaponSubs = [
+      ['All', t.subAll],
+      ['Melee', t.subMelee],
+      ['Ranged', t.subRanged],
+      ['Magic', t.subMagic],
+      ['Summon', t.subSummon],
+      ['Ammo', t.subAmmo],
+    ];
+
+    return `
+      <div class="section-header">
+        <h1>${esc(t.itemsTitle)}</h1>
+        <p>${esc(t.itemsSub)}</p>
+      </div>
+
+      <div class="filter-bar">
+        ${cats.map(([k, lbl]) => `
+          <button class="filter-pill ${activeItemCat === k ? 'active' : ''}" data-cat="${k}">${esc(lbl)}</button>
+        `).join('')}
+      </div>
+
+      ${activeItemCat === 'weapon' ? `
+        <div class="sub-filter-bar">
+          ${weaponSubs.map(([k, lbl]) => `
+            <button class="sub-pill ${activeWeaponSub === k ? 'active' : ''}" data-wsub="${k}">${esc(lbl)}</button>
+          `).join('')}
+        </div>
+      ` : ''}
+
+      ${bodyHtml}
+    `;
+  }
+
+  function renderAnorLondo() {
+    const t = T();
+    return `
+      <div class="section-header">
+        <h1>${esc(t.anorTitle)}</h1>
+        <p>${esc(t.anorSub)}</p>
+      </div>
+
+      <section class="qs-grid">
+        ${t.anorFeatures.map(f => `
+          <div class="qs-card">
+            <h3>${esc(f.title)}</h3>
+            <p>${esc(f.text)}</p>
+          </div>
+        `).join('')}
+      </section>
+
+      <section class="darkmoon-panel npc-spotlight">
+        <div class="sprite-box" style="width:96px;height:96px;margin:0 auto;">
+          <img src="${DB.meta.gwyndolinHead}" alt="Gwyndolin" class="pixel" style="width:64px;height:64px;" />
+        </div>
+        <div>
+          <h2 style="margin:0 0 6px;color:var(--gold-bright);">${esc(t.gwynNpcTitle)}</h2>
+          <p style="margin:0;color:var(--text-muted);">${esc(t.gwynNpcDesc)}</p>
+          <div class="mood-pills">
+            <span class="mood-pill mood-love">💚 ${esc(t.moodLoves)}: ${esc(t.moodSnow)}</span>
+            <span class="mood-pill mood-like">💙 ${esc(t.moodLikes)}: ${esc(t.moodHallow)}</span>
+            <span class="mood-pill mood-hate">❤️ ${esc(t.moodHates)}: ${esc(t.moodDesert)}</span>
+          </div>
+        </div>
+      </section>
+
+      <div class="section-header">
+        <h1>${esc(t.shopTitle)}</h1>
+      </div>
+
+      <div class="shop-table-wrap">
+        <table class="shop-table">
+          <thead>
+            <tr>
+              <th>${esc(t.shopItemCol)}</th>
+              <th>${esc(t.shopPriceCol)}</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${DB.shop.map(s => {
+              if (s.vanilla) {
+                return `<tr>
+                  <td class="shop-item-cell"><span>🧪 ${esc(getVanillaName(s.id))}</span></td>
+                  <td>${formatCoins(s.price)}</td>
+                </tr>`;
+              }
+              const it = itemById[s.id];
+              if (!it) return '';
+              return `<tr class="shop-row" data-open-item="${it.id}">
+                <td class="shop-item-cell">
+                  <img src="${it.sprite}" class="pixel" alt="" />
+                  <span class="rare-${it.stats.rare || 'White'}">${esc(it.names[lang] || it.names.en)}</span>
+                </td>
+                <td>${formatCoins(s.price)}</td>
+              </tr>`;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  function renderBuffs() {
+    const t = T();
+    return `
+      <div class="section-header">
+        <h1>${esc(t.buffsTitle)}</h1>
+        <p>${esc(t.buffsSub)}</p>
+      </div>
+      <div class="buff-grid">
+        ${DB.buffs.map(b => `
+          <div class="buff-card">
+            <h4>✦ ${esc(b.names[lang] || b.names.en)}</h4>
+            <p>${esc(b.desc[lang] || b.desc.en)}</p>
+          </div>
+        `).join('')}
+      </div>
+    `;
+  }
+
+  function renderSearchResults() {
+    const t = T();
+    const q = searchQuery.trim().toLowerCase();
+
+    const matchedItems = DB.items.filter(it => {
+      const hay = [
+        it.id,
+        it.names[lang], it.names.en,
+        it.tooltips[lang], it.tooltips.en,
+        it.obtain?.[lang] || ''
+      ].join(' ').toLowerCase();
+      return hay.includes(q);
+    });
+
+    const matchedBosses = DB.bosses.filter(b => {
+      const hay = [
+        b.id, b.names[lang], b.names.en,
+        b.titles[lang], ...(b.mechanics[lang] || [])
+      ].join(' ').toLowerCase();
+      return hay.includes(q);
+    });
+
+    const matchedBuffs = DB.buffs.filter(b =>
+      [b.id, b.names[lang], b.names.en, b.desc[lang]].join(' ').toLowerCase().includes(q)
+    );
+
+    const total = matchedItems.length + matchedBosses.length + matchedBuffs.length;
+
+    return `
+      <div class="section-header" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+        <div>
+          <h1>${esc(t.searchResults)}: "${esc(searchQuery)}" (${total})</h1>
+        </div>
+        <button class="btn btn-outline" id="inlineClearSearch">✕ ${esc(t.clearSearch)}</button>
+      </div>
+
+      ${total === 0 ? `<div class="darkmoon-panel" style="padding:28px;text-align:center;color:var(--text-muted);">${esc(t.noResults)}</div>` : ''}
+
+      ${matchedBosses.length ? `
+        <h2 style="color:var(--gold-bright);margin-top:8px;">⚔️ ${esc(t.navBosses)} (${matchedBosses.length})</h2>
+        <div class="qs-grid">
+          ${matchedBosses.map(b => `
+            <div class="qs-card" style="cursor:pointer;" data-goto-tab="bosses">
+              <h3>${esc(b.names[lang] || b.names.en)}</h3>
+              <p>${esc(b.titles[lang] || b.titles.en)} — ${esc(t.hp)}: ${esc(b.stats.hp)} | ${esc(t.def)}: ${esc(b.stats.defense)}</p>
+            </div>
+          `).join('')}
+        </div>
+      ` : ''}
+
+      ${matchedItems.length ? `
+        <h2 style="color:var(--gold-bright);margin-top:8px;">🛡️ ${esc(t.navItems)} (${matchedItems.length})</h2>
+        <div class="item-grid" style="margin-bottom:24px;">${matchedItems.map(renderItemCard).join('')}</div>
+      ` : ''}
+
+      ${matchedBuffs.length ? `
+        <h2 style="color:var(--gold-bright);margin-top:8px;">✨ ${esc(t.navBuffs)} (${matchedBuffs.length})</h2>
+        <div class="buff-grid">
+          ${matchedBuffs.map(b => `
+            <div class="buff-card">
+              <h4>✦ ${esc(b.names[lang] || b.names.en)}</h4>
+              <p>${esc(b.desc[lang] || b.desc.en)}</p>
+            </div>
+          `).join('')}
+        </div>
+      ` : ''}
+    `;
+  }
+
+  // ==========================================================================
+  // MODAL INSPECTOR
+  // ==========================================================================
+  function openItemModal(itemId) {
+    const item = itemById[itemId];
+    if (!item) return;
+    const t = T();
+    const st = item.stats || {};
+
+    const statPills = [];
+    if (st.damage) statPills.push(`<div class="boss-stat-chip">${esc(t.dmg)}: <strong>${st.damage} (${esc(st.damageType || '')})</strong></div>`);
+    if (st.defense) statPills.push(`<div class="boss-stat-chip">${esc(t.def)}: <strong>${st.defense}</strong></div>`);
+    if (st.crit) statPills.push(`<div class="boss-stat-chip">${esc(t.crit)}: <strong>+${st.crit}%</strong></div>`);
+    if (st.knockBack) statPills.push(`<div class="boss-stat-chip">${esc(t.kb)}: <strong>${st.knockBack}</strong></div>`);
+    if (st.useTime) statPills.push(`<div class="boss-stat-chip">${esc(t.speed)}: <strong>${st.useTime}</strong></div>`);
+    if (st.mana) statPills.push(`<div class="boss-stat-chip">${esc(t.mana)}: <strong>${st.mana}</strong></div>`);
+    if (st.healLife) statPills.push(`<div class="boss-stat-chip">${esc(t.heal)}: <strong>+${st.healLife} ${esc(t.hp)}</strong></div>`);
+    if (st.foodMinutes) statPills.push(`<div class="boss-stat-chip">${esc(t.duration)}: <strong>${st.foodMinutes} ${esc(t.mins)}</strong></div>`);
+    if (st.buffMinutes) statPills.push(`<div class="boss-stat-chip">${esc(t.duration)}: <strong>${st.buffMinutes} ${esc(t.mins)}</strong></div>`);
+
+    const tooltipHtml = formatTerrariaText(item.tooltips[lang] || item.tooltips.en || '');
+    const extraHtml = formatTerrariaText(item.extraLore?.[lang] || item.extraLore?.en || '');
+    const usedInList = Array.from(usedInMap[item.id] || []).map(id => itemById[id]).filter(Boolean);
+
+    modalBody.innerHTML = `
+      <div class="modal-head">
+        <div class="modal-sprite">${renderItemSpriteHtml(item, true)}</div>
+        <div>
+          <h2 class="modal-title rare-${st.rare || 'White'}">${esc(item.names[lang] || item.names.en)}</h2>
+          <div class="modal-id">${esc(item.id)} • ${esc(st.rare || 'Standard')}</div>
+        </div>
+      </div>
+
+      ${statPills.length ? `<div class="boss-stats-row">${statPills.join('')}</div>` : ''}
+
+      ${tooltipHtml ? `<div class="modal-tooltip">${tooltipHtml}</div>` : ''}
+
+      ${extraHtml ? `
+        <div class="modal-section">
+          <h4>${esc(t.modalLore)}</h4>
+          <div class="modal-tooltip" style="border-left:3px solid var(--gold);">${extraHtml}</div>
+        </div>
+      ` : ''}
+
+      ${item.obtain ? `
+        <div class="modal-section">
+          <h4>${esc(t.modalObtain)}</h4>
+          <p style="margin:0;color:var(--text-main);font-size:0.92rem;">${esc(item.obtain[lang] || item.obtain.en)}</p>
+        </div>
+      ` : ''}
+
+      ${item.shopPrice ? `
+        <div class="modal-section">
+          <h4>${esc(t.modalShop)}</h4>
+          <p style="margin:0;font-size:0.95rem;">${formatCoins(item.shopPrice)}</p>
+        </div>
+      ` : ''}
+
+      ${item.recipes && item.recipes.length ? `
+        <div class="modal-section">
+          <h4>${esc(t.modalRecipe)}</h4>
+          ${item.recipes.map(rec => {
+            const condTxt = rec.condition ? (DB.conditions[lang]?.[rec.condition] || DB.conditions.en?.[rec.condition] || rec.condition) : '';
+            return `
+              <div class="recipe-box">
+                <div class="recipe-meta">
+                  ⚒ <strong>${esc(t.modalStation)}:</strong> ${esc(getTileName(rec.tile))}
+                  ${rec.amount > 1 ? ` • <strong>×${rec.amount}</strong>` : ''}
+                  ${condTxt ? `<br/>🔒 <strong>${esc(t.modalCondition)}:</strong> ${esc(condTxt)}` : ''}
+                </div>
+                <div class="ing-list">
+                  ${rec.ingredients.map(ing => {
+                    if (ing.type === 'mod') {
+                      const target = itemById[ing.id];
+                      if (!target) return `<span class="ing-chip">${esc(ing.id)} <span class="ing-qty">×${ing.qty}</span></span>`;
+                      return `<button class="ing-chip clickable" data-open-item="${target.id}">
+                        <img src="${target.sprite}" class="pixel" alt="" />
+                        <span>${esc(target.names[lang] || target.names.en)}</span>
+                        <span class="ing-qty">×${ing.qty}</span>
+                      </button>`;
+                    }
+                    const label = getVanillaName(ing.id, ing.type === 'group');
+                    return `<span class="ing-chip">${esc(label)} <span class="ing-qty">×${ing.qty}</span></span>`;
+                  }).join('')}
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      ` : ''}
+
+      ${usedInList.length ? `
+        <div class="modal-section">
+          <h4>${esc(t.modalUsedIn)}</h4>
+          <div class="ing-list">
+            ${usedInList.map(u => `
+              <button class="ing-chip clickable" data-open-item="${u.id}">
+                <img src="${u.sprite}" class="pixel" alt="" />
+                <span class="rare-${u.stats.rare || 'White'}">${esc(u.names[lang] || u.names.en)}</span>
+              </button>
+            `).join('')}
+          </div>
+        </div>
+      ` : ''}
+    `;
+
+    modal.classList.remove('hidden');
+    document.body.style.overflow = 'hidden';
+  }
+
+  function closeModal() {
+    modal.classList.add('hidden');
+    document.body.style.overflow = '';
+  }
+
+  // ==========================================================================
+  // RENDER SHELL & EVENTS
+  // ==========================================================================
+  function updateStaticUI() {
+    const t = T();
+    document.documentElement.lang = lang === 'zh' ? 'zh-Hans' : lang;
+    document.getElementById('uiSiteTitle').textContent = t.siteTitle;
+    document.getElementById('uiSiteSub').textContent = t.siteSub;
+    document.getElementById('uiFooterNote').textContent = t.footerNote;
+    searchInput.placeholder = t.searchPlaceholder;
+
+    document.getElementById('tab-home').textContent = t.navHome;
+    document.getElementById('tab-story').textContent = t.navStory;
+    document.getElementById('tab-bosses').textContent = t.navBosses;
+    document.getElementById('tab-items').textContent = t.navItems;
+    document.getElementById('tab-anorlondo').textContent = t.navAnor;
+    document.getElementById('tab-buffs').textContent = t.navBuffs;
+
+    document.querySelectorAll('.lang-btn').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.lang === lang);
+    });
+    document.querySelectorAll('.nav-tab').forEach(btn => {
+      btn.classList.toggle('active', !searchQuery && btn.dataset.tab === activeTab);
+    });
+  }
+
+  function render() {
+    updateStaticUI();
+    clearSearchBtn.classList.toggle('hidden', !searchQuery);
+
+    if (searchQuery.trim()) {
+      appRoot.innerHTML = renderSearchResults();
+    } else if (activeTab === 'home') {
+      appRoot.innerHTML = renderHome();
+    } else if (activeTab === 'story') {
+      appRoot.innerHTML = renderStory();
+    } else if (activeTab === 'bosses') {
+      appRoot.innerHTML = renderBosses();
+    } else if (activeTab === 'items') {
+      appRoot.innerHTML = renderItems();
+    } else if (activeTab === 'anorlondo') {
+      appRoot.innerHTML = renderAnorLondo();
+    } else if (activeTab === 'buffs') {
+      appRoot.innerHTML = renderBuffs();
+    }
+
+    hydrateNpcCrops();
+  }
+
+  function setTab(tab) {
+    activeTab = tab;
+    searchQuery = '';
+    searchInput.value = '';
+    window.location.hash = tab;
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    render();
+  }
+
+  // Event delegation
+  document.addEventListener('click', (e) => {
+    const langBtn = e.target.closest('.lang-btn');
+    if (langBtn) {
+      lang = langBtn.dataset.lang;
+      localStorage.setItem('gwyndolin_wiki_lang', lang);
+      render();
+      return;
+    }
+
+    const navBtn = e.target.closest('.nav-tab');
+    if (navBtn) {
+      setTab(navBtn.dataset.tab);
+      return;
+    }
+
+    if (e.target.closest('#brandLink')) {
+      e.preventDefault();
+      setTab('home');
+      return;
+    }
+
+    if (e.target.closest('#heroStoryBtn')) {
+      setTab('story');
+      return;
+    }
+
+    const gotoTab = e.target.closest('[data-goto-tab]');
+    if (gotoTab) {
+      setTab(gotoTab.dataset.gotoTab);
+      return;
+    }
+
+    const catBtn = e.target.closest('[data-cat]');
+    if (catBtn) {
+      activeItemCat = catBtn.dataset.cat;
+      activeWeaponSub = 'All';
+      render();
+      return;
+    }
+
+    const wsubBtn = e.target.closest('[data-wsub]');
+    if (wsubBtn) {
+      activeWeaponSub = wsubBtn.dataset.wsub;
+      render();
+      return;
+    }
+
+    const loreBtn = e.target.closest('[data-lore]');
+    if (loreBtn) {
+      activeLoreKey = loreBtn.dataset.lore;
+      render();
+      return;
+    }
+
+    const spoilerBtn = e.target.closest('.spoiler-toggle');
+    if (spoilerBtn) {
+      const stepNum = Number(spoilerBtn.dataset.step);
+      if (allSpoilersOpen) {
+        allSpoilersOpen = false;
+        DB.story.forEach(s => { if (s.spoiler && s.num !== stepNum) openSpoilers.add(s.num); });
+      } else if (openSpoilers.has(stepNum)) {
+        openSpoilers.delete(stepNum);
+      } else {
+        openSpoilers.add(stepNum);
+      }
+      render();
+      return;
+    }
+
+    if (e.target.closest('#toggleAllSpoilersBtn')) {
+      allSpoilersOpen = !allSpoilersOpen;
+      openSpoilers.clear();
+      render();
+      return;
+    }
+
+    if (e.target.closest('#inlineClearSearch')) {
+      searchQuery = '';
+      searchInput.value = '';
+      render();
+      return;
+    }
+
+    const itemTrigger = e.target.closest('[data-open-item]');
+    if (itemTrigger) {
+      openItemModal(itemTrigger.dataset.openItem);
+      return;
+    }
+  });
+
+  searchInput.addEventListener('input', (e) => {
+    searchQuery = e.target.value;
+    render();
+  });
+
+  clearSearchBtn.addEventListener('click', () => {
+    searchQuery = '';
+    searchInput.value = '';
+    searchInput.focus();
+    render();
+  });
+
+  modalCloseBtn.addEventListener('click', closeModal);
+  modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
+
+  // Initial hash routing
+  const initialHash = window.location.hash.replace('#', '');
+  if (['home', 'story', 'bosses', 'items', 'anorlondo', 'buffs'].includes(initialHash)) {
+    activeTab = initialHash;
+  }
+
+  render();
+})();
