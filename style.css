@@ -511,6 +511,8 @@ h1, h2, h3, h4, .brand-title, .cinzel {
 }
 
 .sprite-anim-3 {
+  display: inline-block;
+  flex-shrink: 0;
   width: 34px;
   height: 34px;
   background-repeat: no-repeat;

@@ -84,6 +84,13 @@
     return `<img src="${item.sprite}" alt="${esc(item.names[lang])}" class="pixel" loading="lazy" />`;
   }
 
+  function renderMiniSpriteHtml(item, size = 24) {
+    if (item.stats && item.stats.animatedFrames === 3) {
+      return `<span class="sprite-anim-3 pixel" style="width:${size}px;height:${size}px;background-image:url('${item.sprite}')" aria-hidden="true"></span>`;
+    }
+    return `<img src="${item.sprite}" class="pixel" alt="" />`;
+  }
+
   function renderNpcCropHtml(src, crop, maxW = 175, maxH = 165) {
     const attrs = crop.frames
       ? `data-frames="${crop.frames}" data-frame="${crop.frame || 0}"`
@@ -221,7 +228,7 @@
                     const it = itemById[id];
                     if (!it) return '';
                     return `<button class="drop-chip" data-open-item="${it.id}">
-                      <img src="${it.sprite}" class="pixel" alt="" />
+                      ${renderMiniSpriteHtml(it, 24)}
                       <span class="rare-${it.stats.rare || 'White'}">${esc(it.names[lang] || it.names.en)}</span>
                     </button>`;
                   }).join('')}
@@ -319,7 +326,7 @@
                         const it = itemById[d.id];
                         if (!it) return '';
                         return `<button class="drop-chip" data-open-item="${it.id}">
-                          <img src="${it.sprite}" class="pixel" alt="" />
+                          ${renderMiniSpriteHtml(it, 24)}
                           <span class="rare-${it.stats.rare || 'White'}">${esc(it.names[lang] || it.names.en)}</span>
                           <span>×${esc(d.qty)}</span>
                           <span class="drop-rate">${esc(d.rate)}</span>
@@ -512,7 +519,7 @@
               if (!it) return '';
               return `<tr class="shop-row" data-open-item="${it.id}">
                 <td class="shop-item-cell">
-                  <img src="${it.sprite}" class="pixel" alt="" />
+                  ${renderMiniSpriteHtml(it, 32)}
                   <span class="rare-${it.stats.rare || 'White'}">${esc(it.names[lang] || it.names.en)}</span>
                 </td>
                 <td>${formatCoins(s.price)}</td>
@@ -687,7 +694,7 @@
                       const target = itemById[ing.id];
                       if (!target) return `<span class="ing-chip">${esc(ing.id)} <span class="ing-qty">×${ing.qty}</span></span>`;
                       return `<button class="ing-chip clickable" data-open-item="${target.id}">
-                        <img src="${target.sprite}" class="pixel" alt="" />
+                        ${renderMiniSpriteHtml(target, 20)}
                         <span>${esc(target.names[lang] || target.names.en)}</span>
                         <span class="ing-qty">×${ing.qty}</span>
                       </button>`;
@@ -708,7 +715,7 @@
           <div class="ing-list">
             ${usedInList.map(u => `
               <button class="ing-chip clickable" data-open-item="${u.id}">
-                <img src="${u.sprite}" class="pixel" alt="" />
+                ${renderMiniSpriteHtml(u, 20)}
                 <span class="rare-${u.stats.rare || 'White'}">${esc(u.names[lang] || u.names.en)}</span>
               </button>
             `).join('')}
