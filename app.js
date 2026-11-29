@@ -782,13 +782,25 @@
     hydrateNpcCrops();
   }
 
+  function trackPageView(tab) {
+    if (!window.location.protocol.startsWith('http')) return;
+    if (window.goatcounter && typeof window.goatcounter.count === 'function') {
+      window.goatcounter.count({
+        path: `${window.location.pathname}#${tab}`,
+        title: `${document.title} — ${tab}`
+      });
+    }
+  }
+
   function setTab(tab) {
+    const tabChanged = activeTab !== tab;
     activeTab = tab;
     searchQuery = '';
     searchInput.value = '';
     window.location.hash = tab;
     window.scrollTo({ top: 0, behavior: 'smooth' });
     render();
+    if (tabChanged) trackPageView(tab);
   }
 
   // Event delegation
