@@ -1125,3 +1125,234 @@ h1, h2, h3, h4, .brand-title, .cinzel {
   .search-wrap { order: 3; max-width: 100%; width: 100%; margin-left: 0; }
   .modal-frame { padding: 18px; }
 }
+
+
+/* ==========================================================================
+   GWYNDOLIN'S TABLETOP PARLOR — MINIGAMES & 10-CARD GALLERY (v4.1)
+   ========================================================================== */
+.parlor-spotlight {
+  padding: 22px 24px;
+  display: grid;
+  grid-template-columns: 132px 1fr;
+  gap: 22px;
+  align-items: center;
+  margin-bottom: 26px;
+}
+
+.parlor-portrait-frame {
+  width: 124px;
+  height: 124px;
+  margin: 0 auto;
+  border-radius: 10px;
+  background: radial-gradient(circle, rgba(135, 165, 255, 0.24) 0%, rgba(12, 10, 26, 0.96) 72%);
+  border: 2px solid var(--gold-bright);
+  outline: 1px solid rgba(158, 200, 255, 0.45);
+  outline-offset: -5px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  padding: 4px;
+  box-shadow: 0 0 24px rgba(158, 200, 255, 0.22);
+}
+
+.parlor-portrait-frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 5px;
+}
+
+.parlor-portrait-frame img.portrait-fallback {
+  width: 78px;
+  height: 78px;
+  object-fit: contain;
+}
+
+.minigames-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  margin-bottom: 36px;
+}
+
+.minigame-card {
+  padding: 22px 24px;
+}
+
+.minigame-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.minigame-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.5rem;
+  flex-shrink: 0;
+  background: rgba(212, 175, 90, 0.14);
+  border: 1.5px solid var(--border-strong);
+}
+
+.minigame-icon.accent-moon {
+  background: rgba(158, 200, 255, 0.14);
+  border-color: rgba(158, 200, 255, 0.65);
+}
+
+.minigame-icon.accent-abyss {
+  background: rgba(154, 107, 255, 0.16);
+  border-color: rgba(154, 107, 255, 0.7);
+}
+
+.minigame-head h2 {
+  margin: 0;
+  font-size: 1.35rem;
+  color: var(--gold-bright);
+}
+
+.minigame-desc {
+  margin: 0 0 14px;
+  color: var(--text-main);
+  font-size: 0.94rem;
+}
+
+.minigame-rules h4 {
+  margin: 0 0 8px;
+  font-size: 0.86rem;
+  color: var(--moon);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.minigame-rules ul {
+  margin: 0;
+  padding-left: 20px;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+
+.minigame-rules li {
+  margin-bottom: 6px;
+}
+
+/* 10-CARD GALLERY */
+.anor-deck-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 16px;
+}
+
+.anor-card-tile {
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transition: transform 0.18s, border-color 0.2s, box-shadow 0.2s;
+}
+
+.anor-card-tile:hover {
+  transform: translateY(-4px);
+  border-color: var(--gold-bright);
+  box-shadow: 0 10px 28px rgba(212, 175, 90, 0.22);
+}
+
+.anor-card-visual {
+  position: relative;
+  width: 100%;
+  max-width: 150px;
+  aspect-ratio: 100 / 144;
+  border-radius: 6px;
+  background: linear-gradient(180deg, #2a2010 0%, #15101f 100%);
+  border: 2px solid var(--gold);
+  box-shadow: 0 0 16px rgba(212, 175, 90, 0.24);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.anor-card-visual img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.anor-card-fallback {
+  padding: 12px;
+  text-align: center;
+  font-family: 'Cinzel', serif;
+  font-size: 0.85rem;
+  color: var(--gold-bright);
+}
+
+.card-stat {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  background: rgba(20, 14, 8, 0.88);
+  border: 1px solid var(--gold);
+  color: #fff;
+  font-size: 0.82rem;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-shadow: 0 1px 3px #000;
+  pointer-events: none;
+}
+
+.card-stat.stat-nine {
+  color: #ffe478;
+  border-color: #ffe478;
+  box-shadow: 0 0 8px rgba(255, 228, 120, 0.45);
+}
+
+.card-stat-top    { top: 7%; left: 50%; transform: translateX(-50%); }
+.card-stat-bottom { top: 65%; left: 50%; transform: translateX(-50%); }
+.card-stat-left   { top: 41%; left: 7%; transform: translateY(-50%); }
+.card-stat-right  { top: 41%; right: 7%; transform: translateY(-50%); }
+
+.anor-card-meta {
+  width: 100%;
+  text-align: center;
+  margin-top: 10px;
+}
+
+.anor-card-name {
+  font-family: 'Cinzel', serif;
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--gold-bright);
+  line-height: 1.25;
+  margin-bottom: 5px;
+}
+
+.anor-card-stats-line {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+.anor-card-stats-line strong {
+  color: var(--moon);
+}
+
+@media (max-width: 1080px) {
+  .anor-deck-grid { grid-template-columns: repeat(3, 1fr); }
+}
+
+@media (max-width: 720px) {
+  .parlor-spotlight { grid-template-columns: 1fr; text-align: center; }
+  .anor-deck-grid { grid-template-columns: repeat(2, 1fr); }
+}

@@ -481,8 +481,9 @@
       </section>
 
       <section class="darkmoon-panel npc-spotlight">
-        <div class="sprite-box" style="width:96px;height:96px;margin:0 auto;">
-          <img src="${DB.meta.gwyndolinHead}" alt="Gwyndolin" class="pixel" style="width:64px;height:64px;" />
+        <div class="parlor-portrait-frame" style="width:104px;height:104px;">
+          <img src="${DB.meta.gwyndolinPortrait || DB.meta.gwyndolinHead}" alt="Gwyndolin" class="pixel"
+               onerror="if(!this.dataset.fb){this.dataset.fb='1';this.classList.add('portrait-fallback');this.src='${DB.meta.gwyndolinHead}';}" />
         </div>
         <div>
           <h2 style="margin:0 0 6px;color:var(--gold-bright);">${esc(t.gwynNpcTitle)}</h2>
@@ -492,6 +493,11 @@
             <span class="mood-pill mood-like">💙 ${esc(t.moodLikes)}: ${esc(t.moodHallow)}</span>
             <span class="mood-pill mood-hate">❤️ ${esc(t.moodHates)}: ${esc(t.moodDesert)}</span>
           </div>
+          ${t.calamityNoteTitle ? `
+            <div class="boss-summon" style="margin-top:12px;margin-bottom:0;">
+              <strong>${esc(t.calamityNoteTitle)}:</strong> ${esc(t.calamityNoteText)}
+            </div>
+          ` : ''}
         </div>
       </section>
 
@@ -528,6 +534,85 @@
           </tbody>
         </table>
       </div>
+    `;
+  }
+
+  function renderMinigames() {
+    const t = T();
+    const mg = DB.minigames;
+    if (!mg) return '';
+
+    return `
+      <div class="section-header">
+        <h1>♟️ ${esc(t.minigamesTitle)}</h1>
+        <p>${esc(t.minigamesSub)}</p>
+      </div>
+
+      <section class="darkmoon-panel parlor-spotlight">
+        <div class="parlor-portrait-frame">
+          <img src="${DB.meta.gwyndolinPortrait || DB.meta.gwyndolinHead}" alt="Dark Sun Gwyndolin" class="pixel"
+               onerror="if(!this.dataset.fb){this.dataset.fb='1';this.classList.add('portrait-fallback');this.src='${DB.meta.gwyndolinHead}';}" />
+        </div>
+        <div>
+          <h2 style="margin:0 0 8px;color:var(--gold-bright);">${esc(t.mgHowToTitle)}</h2>
+          <p style="margin:0;color:var(--text-main);font-size:0.94rem;">${esc(t.mgHowToDesc)}</p>
+        </div>
+      </section>
+
+      <section class="minigames-grid">
+        ${mg.games.map(g => `
+          <article class="darkmoon-panel minigame-card">
+            <div class="minigame-head">
+              <div class="minigame-icon accent-${esc(g.accent || 'gold')}">${g.icon}</div>
+              <div>
+                <h2>${esc(g.titles[lang] || g.titles.en)}</h2>
+                <div class="item-badges" style="margin-top:6px;margin-bottom:0;">
+                  ${(g.tags[lang] || g.tags.en).map(tag => `<span class="badge badge-gold">${esc(tag)}</span>`).join('')}
+                </div>
+              </div>
+            </div>
+            <p class="minigame-desc">${esc(g.desc[lang] || g.desc.en)}</p>
+            <div class="minigame-rules">
+              <h4>✦ ${esc(t.mgRulesLabel)}</h4>
+              <ul>
+                ${(g.rules[lang] || g.rules.en).map(r => `<li>${esc(r)}</li>`).join('')}
+              </ul>
+            </div>
+          </article>
+        `).join('')}
+      </section>
+
+      <div class="section-header">
+        <h1>🃏 ${esc(t.mgDeckTitle)}</h1>
+        <p>${esc(t.mgDeckSub)}</p>
+      </div>
+
+      <section class="anor-deck-grid">
+        ${mg.cards.map(c => {
+          const total = c.top + c.right + c.bottom + c.left;
+          const cardName = c.names[lang] || c.names.en;
+          return `
+            <div class="anor-card-tile">
+              <div class="anor-card-visual">
+                <img src="${c.sprite}" alt="${esc(cardName)}" class="pixel" loading="lazy"
+                     onerror="this.style.display='none';this.nextElementSibling.classList.remove('hidden');" />
+                <div class="anor-card-fallback hidden">${esc(cardName)}</div>
+                <span class="card-stat card-stat-top ${c.top >= 9 ? 'stat-nine' : ''}">${c.top}</span>
+                <span class="card-stat card-stat-right ${c.right >= 9 ? 'stat-nine' : ''}">${c.right}</span>
+                <span class="card-stat card-stat-bottom ${c.bottom >= 9 ? 'stat-nine' : ''}">${c.bottom}</span>
+                <span class="card-stat card-stat-left ${c.left >= 9 ? 'stat-nine' : ''}">${c.left}</span>
+              </div>
+              <div class="anor-card-meta">
+                <div class="anor-card-name">${esc(cardName)}</div>
+                <div class="anor-card-stats-line">
+                  ${esc(t.mgEdgeTop)} ${c.top} • ${esc(t.mgEdgeRight)} ${c.right} • ${esc(t.mgEdgeBottom)} ${c.bottom} • ${esc(t.mgEdgeLeft)} ${c.left}
+                  <br/>${esc(t.mgPowerLabel)}: <strong>${total}</strong>
+                </div>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </section>
     `;
   }
 
@@ -575,7 +660,14 @@
       [b.id, b.names[lang], b.names.en, b.desc[lang]].join(' ').toLowerCase().includes(q)
     );
 
-    const total = matchedItems.length + matchedBosses.length + matchedBuffs.length;
+    const matchedGames = (DB.minigames?.games || []).filter(g =>
+      [g.id, g.titles[lang], g.titles.en, g.desc[lang], ...(g.rules[lang] || [])].join(' ').toLowerCase().includes(q)
+    );
+    const matchedCards = (DB.minigames?.cards || []).filter(c =>
+      [c.id, c.names[lang], c.names.en].join(' ').toLowerCase().includes(q)
+    );
+
+    const total = matchedItems.length + matchedBosses.length + matchedBuffs.length + matchedGames.length + matchedCards.length;
 
     return `
       <div class="section-header" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
@@ -586,6 +678,24 @@
       </div>
 
       ${total === 0 ? `<div class="darkmoon-panel" style="padding:28px;text-align:center;color:var(--text-muted);">${esc(t.noResults)}</div>` : ''}
+
+      ${(matchedGames.length || matchedCards.length) ? `
+        <h2 style="color:var(--gold-bright);margin-top:8px;">♟️ ${esc(t.navMinigames)} (${matchedGames.length + matchedCards.length})</h2>
+        <div class="qs-grid">
+          ${matchedGames.map(g => `
+            <div class="qs-card" style="cursor:pointer;" data-goto-tab="minigames">
+              <h3><span>${g.icon}</span> ${esc(g.titles[lang] || g.titles.en)}</h3>
+              <p>${esc(g.desc[lang] || g.desc.en)}</p>
+            </div>
+          `).join('')}
+          ${matchedCards.map(c => `
+            <div class="qs-card" style="cursor:pointer;" data-goto-tab="minigames">
+              <h3>🃏 ${esc(c.names[lang] || c.names.en)}</h3>
+              <p>${esc(t.mgDeckTitle)} — ${c.top} / ${c.right} / ${c.bottom} / ${c.left} (${esc(t.mgPowerLabel)}: ${c.top + c.right + c.bottom + c.left})</p>
+            </div>
+          `).join('')}
+        </div>
+      ` : ''}
 
       ${matchedBosses.length ? `
         <h2 style="color:var(--gold-bright);margin-top:8px;">⚔️ ${esc(t.navBosses)} (${matchedBosses.length})</h2>
@@ -749,6 +859,7 @@
     document.getElementById('tab-bosses').textContent = t.navBosses;
     document.getElementById('tab-items').textContent = t.navItems;
     document.getElementById('tab-anorlondo').textContent = t.navAnor;
+    document.getElementById('tab-minigames').textContent = t.navMinigames;
     document.getElementById('tab-buffs').textContent = t.navBuffs;
 
     document.querySelectorAll('.lang-btn').forEach(btn => {
@@ -775,6 +886,8 @@
       appRoot.innerHTML = renderItems();
     } else if (activeTab === 'anorlondo') {
       appRoot.innerHTML = renderAnorLondo();
+    } else if (activeTab === 'minigames') {
+      appRoot.innerHTML = renderMinigames();
     } else if (activeTab === 'buffs') {
       appRoot.innerHTML = renderBuffs();
     }
@@ -912,7 +1025,7 @@
 
   // Initial hash routing
   const initialHash = window.location.hash.replace('#', '');
-  if (['home', 'story', 'bosses', 'items', 'anorlondo', 'buffs'].includes(initialHash)) {
+  if (['home', 'story', 'bosses', 'items', 'anorlondo', 'minigames', 'buffs'].includes(initialHash)) {
     activeTab = initialHash;
   }
 
