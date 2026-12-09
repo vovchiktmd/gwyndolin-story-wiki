@@ -8,13 +8,26 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script>
+    (function () {
+      try {
+        var params = new URLSearchParams(window.location.search);
+        var override = params.get('theme');
+        var m = new Date().getMonth(); // 11 = Dec, 0 = Jan, 1 = Feb
+        var isWinter = override === 'winter' ? true : (override === 'default' ? false : (m === 11 || m === 0 || m === 1));
+        if (isWinter) document.documentElement.classList.add('winter-theme');
+      } catch (e) {}
+    })();
+  </script>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <div class="bg-atmosphere" aria-hidden="true"></div>
+  <canvas id="winterSnowCanvas" class="winter-snow-canvas" aria-hidden="true"></canvas>
 
   <!-- STICKY HEADER -->
   <header class="topbar">
+    <div class="winter-garland" aria-hidden="true"></div>
     <div class="topbar-inner">
       <a href="#home" class="brand" id="brandLink">
         <img src="assets/banners/icon.png" alt="Gwyndolin Story Icon" class="brand-icon pixel" />
@@ -29,6 +42,8 @@
         <input type="search" id="globalSearch" class="search-input" autocomplete="off" placeholder="Search items, bosses, recipes, lore..." />
         <button id="clearSearchBtn" class="search-clear hidden" type="button" title="Clear">✕</button>
       </div>
+
+      <button id="snowToggleBtn" class="snow-toggle hidden" type="button" title="Toggle Snow" aria-label="Toggle Snow">❄</button>
 
       <div class="lang-switcher" role="group" aria-label="Language">
         <button class="lang-btn" data-lang="en">EN</button>
@@ -55,7 +70,7 @@
   <!-- FOOTER -->
   <footer class="site-footer">
     <div class="footer-inner">
-      <div class="footer-ornament">✦ ─────────── ☾ ─────────── ✦</div>
+      <div class="footer-ornament" id="uiFooterOrnament">✦ ─────────── ☾ ─────────── ✦</div>
       <p id="uiFooterNote">Dark Souls — Gwyndolin Story Remake (ver. 4.1) • Developed by Vovchik</p>
       <div class="footer-links">
         <a href="https://steamcommunity.com/sharedfiles/filedetails/?id=3769605422" target="_blank" rel="noopener">Steam Workshop</a>

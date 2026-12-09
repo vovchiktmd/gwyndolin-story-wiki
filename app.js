@@ -15,6 +15,32 @@
     }
   }
 
+  // Automatic Winter / Christmas Season (December, January, February)
+  // Reverts automatically on March 1st. Optional preview override: ?theme=winter or ?theme=default
+  function detectWinterSeason() {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const override = params.get('theme');
+      if (override === 'winter') return true;
+      if (override === 'default') return false;
+    } catch (_) {}
+    const month = new Date().getMonth(); // 11 = Dec, 0 = Jan, 1 = Feb
+    return month === 11 || month === 0 || month === 1;
+  }
+
+  const isWinterTheme = detectWinterSeason();
+  document.documentElement.classList.toggle('winter-theme', isWinterTheme);
+
+  function buildBannerImgHtml(defaultSrc, winterSrc, alt, className, lazy = false) {
+    const cls = className ? ` class="${className}"` : '';
+    const lz = lazy ? ' loading="lazy"' : '';
+    if (!isWinterTheme || !winterSrc) {
+      return `<img src="${defaultSrc}" alt="${esc(alt)}"${cls}${lz} />`;
+    }
+    const jpgFallback = winterSrc.replace(/\.png$/i, '.jpg');
+    return `<img src="${winterSrc}" alt="${esc(alt)}"${cls}${lz} onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='${jpgFallback}';}else if(this.dataset.fb==='1'){this.dataset.fb='2';this.src='${defaultSrc}';}" />`;
+  }
+
   // State
   let lang = localStorage.getItem('gwyndolin_wiki_lang') || 'en';
   if (!['en', 'ru', 'es', 'zh'].includes(lang)) lang = 'en';
@@ -152,7 +178,7 @@
           </div>
         </div>
         <div class="hero-banner-wrap">
-          <img src="${DB.meta.banners.hero}" alt="Gwyndolin Story Remake Banner" class="hero-banner" />
+          ${buildBannerImgHtml(DB.meta.banners.hero, DB.meta.banners.heroWinter || "assets/banners/image_crs.png", "Gwyndolin Story Remake Banner", "hero-banner", false)}
         </div>
       </section>
 
@@ -178,7 +204,7 @@
       </section>
 
       <div class="finale-showcase">
-        <img src="${DB.meta.banners.finale}" alt="Anor Londo Age of Fire" loading="lazy" />
+        ${buildBannerImgHtml(DB.meta.banners.finale, DB.meta.banners.finaleWinter || "assets/banners/image2_crs.png", "Anor Londo Age of Fire", "", true)}
       </div>
     `;
   }
@@ -852,6 +878,23 @@
     document.getElementById('uiSiteTitle').textContent = t.siteTitle;
     document.getElementById('uiSiteSub').textContent = t.siteSub;
     document.getElementById('uiFooterNote').textContent = t.footerNote;
+    const footerOrn = document.getElementById('uiFooterOrnament');
+    if (footerOrn) {
+      footerOrn.textContent = isWinterTheme
+        ? '❄ ───────── ✦ ☾ ✦ ───────── ❄'
+        : '✦ ─────────── ☾ ─────────── ✦';
+    }
+    const snowBtn = document.getElementById('snowToggleBtn');
+    if (snowBtn && isWinterTheme) {
+      const snowTitles = {
+        en: 'Toggle Winter Snowfall',
+        ru: 'Вкл / Выкл зимний снегопад',
+        es: 'Activar / Desactivar nieve',
+        zh: '开启 / 关闭冬季飘雪'
+      };
+      snowBtn.title = snowTitles[lang] || snowTitles.en;
+      snowBtn.setAttribute('aria-label', snowBtn.title);
+    }
     searchInput.placeholder = t.searchPlaceholder;
 
     document.getElementById('tab-home').textContent = t.navHome;
@@ -1028,6 +1071,117 @@
   if (['home', 'story', 'bosses', 'items', 'anorlondo', 'minigames', 'buffs'].includes(initialHash)) {
     activeTab = initialHash;
   }
+
+  // ==========================================================================
+  // WINTER SNOWFALL EFFECT (Active only during Dec — Feb)
+  // ==========================================================================
+  function initWinterSnowfall() {
+    const canvas = document.getElementById('winterSnowCanvas');
+    const toggleBtn = document.getElementById('snowToggleBtn');
+    if (!isWinterTheme || !canvas) return;
+
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let snowEnabled = localStorage.getItem('gwyndolin_wiki_snow') !== 'off' && !reducedMotion;
+
+    if (toggleBtn) {
+      toggleBtn.classList.remove('hidden');
+      toggleBtn.classList.toggle('snow-off', !snowEnabled);
+      toggleBtn.addEventListener('click', () => {
+        snowEnabled = !snowEnabled;
+        localStorage.setItem('gwyndolin_wiki_snow', snowEnabled ? 'on' : 'off');
+        toggleBtn.classList.toggle('snow-off', !snowEnabled);
+        if (!snowEnabled) {
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+        } else {
+          startLoop();
+        }
+      });
+    }
+
+    let width = 0;
+    let height = 0;
+    let flakes = [];
+    let rafId = null;
+
+    function createFlake(randomY) {
+      const depth = 0.35 + Math.random() * 0.65;
+      const isWarmSpark = Math.random() < 0.08; // Subtle warm lantern-gold motes
+      return {
+        x: Math.random() * width,
+        y: randomY ? Math.random() * height : -12 - Math.random() * 24,
+        r: isWarmSpark ? (1.1 + depth * 1.4) : (1.2 + depth * 2.6),
+        vy: (0.35 + depth * 0.95),
+        vx: -0.25 * depth,
+        swayAmp: 0.35 + depth * 0.55,
+        swaySpeed: 0.008 + Math.random() * 0.014,
+        phase: Math.random() * Math.PI * 2,
+        alpha: isWarmSpark ? (0.35 + depth * 0.40) : (0.28 + depth * 0.58),
+        warm: isWarmSpark
+      };
+    }
+
+    function resize() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      width = window.innerWidth;
+      height = window.innerHeight;
+      canvas.width = Math.floor(width * dpr);
+      canvas.height = Math.floor(height * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      const targetCount = width < 640 ? 45 : 80;
+      if (flakes.length === 0) {
+        for (let i = 0; i < targetCount; i++) flakes.push(createFlake(true));
+      } else if (flakes.length < targetCount) {
+        while (flakes.length < targetCount) flakes.push(createFlake(true));
+      } else if (flakes.length > targetCount) {
+        flakes.length = targetCount;
+      }
+    }
+
+    function tick() {
+      if (!snowEnabled) {
+        rafId = null;
+        return;
+      }
+      if (!document.hidden) {
+        ctx.clearRect(0, 0, width, height);
+        for (let i = 0; i < flakes.length; i++) {
+          const f = flakes[i];
+          f.phase += f.swaySpeed;
+          f.y += f.vy;
+          f.x += f.vx + Math.sin(f.phase) * f.swayAmp;
+
+          if (f.y > height + 16 || f.x < -20 || f.x > width + 20) {
+            flakes[i] = createFlake(false);
+            continue;
+          }
+
+          ctx.beginPath();
+          ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+          ctx.fillStyle = f.warm
+            ? `rgba(255, 224, 138, ${f.alpha.toFixed(3)})`
+            : `rgba(230, 242, 255, ${f.alpha.toFixed(3)})`;
+          ctx.fill();
+        }
+      }
+      rafId = requestAnimationFrame(tick);
+    }
+
+    function startLoop() {
+      if (!rafId && snowEnabled) {
+        rafId = requestAnimationFrame(tick);
+      }
+    }
+
+    resize();
+    window.addEventListener('resize', resize);
+    startLoop();
+  }
+
+  initWinterSnowfall();
 
   render();
 })();

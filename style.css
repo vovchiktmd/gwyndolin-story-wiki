@@ -1356,3 +1356,317 @@ h1, h2, h3, h4, .brand-title, .cinzel {
   .parlor-spotlight { grid-template-columns: 1fr; text-align: center; }
   .anor-deck-grid { grid-template-columns: repeat(2, 1fr); }
 }
+/* ==========================================================================
+   AUTOMATIC WINTER / CHRISTMAS THEME (December — February)
+   Palette matched to Winter Anor Londo Art:
+   Midnight Sapphire Sky, Lantern Gold, Velvet Crimson, Holly Pine & Frost
+   ========================================================================== */
+.winter-snow-canvas,
+.winter-garland {
+  display: none;
+}
+
+.snow-toggle {
+  background: var(--bg-panel-2);
+  border: 1px solid var(--border-subtle);
+  color: var(--moon);
+  width: 36px;
+  height: 34px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1rem;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all 0.2s;
+}
+.snow-toggle:hover {
+  border-color: var(--gold-bright);
+  color: #ffffff;
+  background: rgba(184, 220, 255, 0.14);
+}
+.snow-toggle.snow-off {
+  opacity: 0.45;
+  filter: grayscale(0.6);
+}
+
+html.winter-theme {
+  --bg-deep: #070c1b;
+  --bg-panel: #0d1630;
+  --bg-panel-2: #142244;
+  --bg-card: #101b37;
+  --bg-card-hover: #17274d;
+  --gold: #e3b857;
+  --gold-bright: #ffe194;
+  --gold-dim: #8f6d2c;
+  --moon: #b8dcff;
+  --abyss: #88b8ff;
+  --fire: #ff9c4a;
+  --crimson: #d63746;
+  --crimson-deep: #8c1c28;
+  --pine: #2e7348;
+  --text-main: #eef3fc;
+  --text-muted: #9eb2d4;
+  --border-subtle: rgba(227, 184, 87, 0.30);
+  --border-strong: rgba(240, 202, 112, 0.72);
+  --shadow-deep: 0 16px 44px rgba(2, 6, 18, 0.75);
+}
+
+html.winter-theme .winter-snow-canvas {
+  display: block;
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 40;
+}
+
+html.winter-theme .bg-atmosphere {
+  background:
+    radial-gradient(ellipse 68% 46% at 82% -6%, rgba(155, 206, 255, 0.24), transparent 62%),
+    radial-gradient(ellipse 56% 44% at 12% 94%, rgba(255, 178, 72, 0.14), transparent 58%),
+    radial-gradient(ellipse 50% 40% at 88% 88%, rgba(214, 55, 70, 0.12), transparent 58%),
+    radial-gradient(ellipse 75% 45% at 50% 25%, rgba(44, 82, 160, 0.20), transparent 68%),
+    linear-gradient(180deg, #091229 0%, #070c1b 54%, #0b1328 100%);
+}
+
+html.winter-theme .bg-atmosphere::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: 0.55;
+  background-image:
+    radial-gradient(1.5px 1.5px at 8% 12%, #ffffff, transparent),
+    radial-gradient(1.2px 1.2px at 18% 28%, #cce6ff, transparent),
+    radial-gradient(1.8px 1.8px at 29% 9%, #ffe8a8, transparent),
+    radial-gradient(1.2px 1.2px at 41% 22%, #ffffff, transparent),
+    radial-gradient(1.5px 1.5px at 56% 11%, #cce6ff, transparent),
+    radial-gradient(1.8px 1.8px at 67% 19%, #ffe8a8, transparent),
+    radial-gradient(1.4px 1.4px at 78% 8%, #ffffff, transparent),
+    radial-gradient(1.6px 1.6px at 89% 21%, #cce6ff, transparent),
+    radial-gradient(1.2px 1.2px at 94% 10%, #ffffff, transparent),
+    radial-gradient(1.2px 1.2px at 14% 48%, #b8dcff, transparent),
+    radial-gradient(1.4px 1.4px at 83% 44%, #ffe299, transparent);
+}
+
+/* FESTIVE TOPBAR & FAIRY-LIGHT GARLAND */
+html.winter-theme .topbar {
+  background: rgba(9, 16, 36, 0.92);
+  border-bottom: 1px solid rgba(235, 195, 102, 0.65);
+  box-shadow:
+    0 6px 30px rgba(2, 6, 18, 0.72),
+    0 1px 0 rgba(214, 55, 70, 0.35);
+}
+
+html.winter-theme .winter-garland {
+  display: block;
+  height: 4px;
+  width: 100%;
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 224, 128, 0.95) 0 14px,
+      rgba(46, 115, 72, 0.65) 14px 42px,
+      rgba(224, 66, 80, 0.95) 42px 56px,
+      rgba(46, 115, 72, 0.65) 56px 84px,
+      rgba(176, 220, 255, 0.95) 84px 98px,
+      rgba(46, 115, 72, 0.65) 98px 126px
+    );
+  box-shadow: 0 1px 10px rgba(255, 206, 98, 0.42);
+  animation: winterGarlandGlow 3.6s ease-in-out infinite alternate;
+}
+
+@keyframes winterGarlandGlow {
+  0%   { opacity: 0.76; filter: brightness(0.95); }
+  100% { opacity: 1;    filter: brightness(1.18); }
+}
+
+html.winter-theme .brand-icon {
+  border-color: var(--gold-bright);
+  box-shadow:
+    0 0 16px rgba(255, 212, 110, 0.42),
+    0 0 6px rgba(214, 55, 70, 0.38);
+}
+
+html.winter-theme .brand-sub {
+  color: var(--moon);
+}
+
+html.winter-theme .search-input {
+  background: rgba(13, 24, 52, 0.94);
+  border-color: rgba(184, 220, 255, 0.24);
+}
+html.winter-theme .search-input:focus {
+  border-color: var(--gold-bright);
+  box-shadow: 0 0 0 3px rgba(227, 184, 87, 0.22);
+}
+
+html.winter-theme .lang-btn.active {
+  background: linear-gradient(180deg, #f3d27a 0%, #c69132 100%);
+  color: #10172b;
+}
+
+html.winter-theme .nav-tab:hover {
+  color: var(--gold-bright);
+  background: rgba(184, 220, 255, 0.08);
+}
+
+html.winter-theme .nav-tab.active {
+  color: var(--gold-bright);
+  border-bottom-color: var(--crimson);
+  background: linear-gradient(180deg, transparent 0%, rgba(214, 55, 70, 0.16) 100%);
+  text-shadow: 0 0 12px rgba(255, 225, 148, 0.35);
+}
+
+/* FROST-GILDED WINTER PANELS */
+html.winter-theme .darkmoon-panel {
+  background: linear-gradient(180deg, rgba(16, 28, 60, 0.94) 0%, rgba(10, 17, 38, 0.96) 100%);
+  border-color: rgba(235, 196, 106, 0.68);
+  outline-color: rgba(184, 220, 255, 0.22);
+  box-shadow:
+    var(--shadow-deep),
+    inset 0 1px 0 rgba(225, 242, 255, 0.26);
+}
+
+html.winter-theme .hero-quote {
+  border-left: 3px solid var(--crimson);
+  background: linear-gradient(90deg, rgba(214, 55, 70, 0.14) 0%, rgba(184, 220, 255, 0.06) 100%);
+  color: #d6eaff;
+}
+
+html.winter-theme .btn-gold {
+  background: linear-gradient(180deg, #e04654 0%, #a81e2c 100%);
+  color: #fff8e8;
+  border-color: rgba(255, 225, 148, 0.65);
+  box-shadow:
+    0 4px 18px rgba(214, 55, 70, 0.42),
+    inset 0 1px 0 rgba(255, 232, 180, 0.38);
+}
+html.winter-theme .btn-gold:hover {
+  box-shadow:
+    0 6px 24px rgba(224, 70, 84, 0.62),
+    0 0 16px rgba(255, 215, 120, 0.30);
+}
+
+html.winter-theme .btn-outline {
+  background: rgba(17, 30, 64, 0.88);
+  color: var(--gold-bright);
+  border-color: rgba(235, 196, 106, 0.58);
+}
+html.winter-theme .btn-outline:hover {
+  background: rgba(184, 220, 255, 0.14);
+  border-color: var(--gold-bright);
+}
+
+html.winter-theme .hero-banner-wrap,
+html.winter-theme .finale-showcase {
+  border-color: rgba(242, 206, 118, 0.78);
+  box-shadow:
+    0 12px 34px rgba(2, 6, 18, 0.75),
+    0 0 26px rgba(255, 202, 95, 0.14);
+  background: #080f22;
+}
+
+/* CARDS, STATS, FILTERS & MODALS */
+html.winter-theme .stat-card,
+html.winter-theme .qs-card,
+html.winter-theme .item-card,
+html.winter-theme .buff-card,
+html.winter-theme .quest-card,
+html.winter-theme .anor-card-tile {
+  background: linear-gradient(180deg, rgba(17, 30, 62, 0.92) 0%, rgba(12, 22, 46, 0.95) 100%);
+  border-color: rgba(227, 184, 87, 0.28);
+  box-shadow: inset 0 1px 0 rgba(220, 240, 255, 0.14);
+}
+
+html.winter-theme .qs-card:hover,
+html.winter-theme .item-card:hover,
+html.winter-theme .anor-card-tile:hover {
+  border-color: var(--gold-bright);
+  background: linear-gradient(180deg, rgba(24, 41, 82, 0.95) 0%, rgba(16, 29, 60, 0.97) 100%);
+  box-shadow:
+    0 10px 26px rgba(3, 8, 22, 0.58),
+    0 0 16px rgba(227, 184, 87, 0.16);
+}
+
+html.winter-theme .quest-card {
+  border-top: 3px solid var(--crimson);
+}
+
+html.winter-theme .sprite-box,
+html.winter-theme .modal-sprite {
+  background: radial-gradient(circle, rgba(184, 220, 255, 0.16) 0%, rgba(8, 14, 32, 0.94) 76%);
+  border-color: rgba(227, 184, 87, 0.34);
+}
+
+html.winter-theme .filter-pill {
+  background: rgba(17, 30, 62, 0.9);
+  border-color: rgba(184, 220, 255, 0.22);
+}
+html.winter-theme .filter-pill.active {
+  background: linear-gradient(180deg, rgba(214, 55, 70, 0.28) 0%, rgba(140, 28, 40, 0.36) 100%);
+  border-color: var(--gold-bright);
+  color: var(--gold-bright);
+}
+
+html.winter-theme .set-bonus-box {
+  background: rgba(184, 220, 255, 0.08);
+  border-color: rgba(184, 220, 255, 0.30);
+  border-left: 3px solid var(--crimson);
+}
+
+html.winter-theme .boss-stage {
+  background: radial-gradient(circle at center, rgba(112, 168, 245, 0.24) 0%, rgba(8, 13, 28, 0.96) 76%);
+}
+
+html.winter-theme .boss-summon {
+  background: rgba(227, 184, 87, 0.10);
+  border-left-color: var(--crimson);
+}
+
+html.winter-theme .spoiler-toggle {
+  background: rgba(214, 55, 70, 0.16);
+  border-color: rgba(240, 202, 112, 0.62);
+}
+html.winter-theme .spoiler-toggle:hover {
+  background: rgba(214, 55, 70, 0.28);
+}
+
+html.winter-theme .shop-table-wrap {
+  background: rgba(12, 22, 46, 0.94);
+}
+html.winter-theme .shop-table th {
+  background: rgba(227, 184, 87, 0.11);
+}
+html.winter-theme .shop-row:hover {
+  background: rgba(184, 220, 255, 0.09);
+}
+
+html.winter-theme .modal-backdrop {
+  background: rgba(4, 8, 20, 0.84);
+}
+html.winter-theme .modal-frame {
+  background: linear-gradient(180deg, #132245 0%, #0b132a 100%);
+  border-color: var(--gold-bright);
+  outline-color: rgba(184, 220, 255, 0.32);
+}
+html.winter-theme .modal-tooltip {
+  background: rgba(7, 12, 28, 0.78);
+}
+
+html.winter-theme .site-footer {
+  background: rgba(7, 12, 28, 0.94);
+  border-top-color: rgba(227, 184, 87, 0.38);
+}
+html.winter-theme .footer-ornament {
+  color: var(--gold-bright);
+  text-shadow: 0 0 12px rgba(184, 220, 255, 0.38);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.winter-theme .winter-garland {
+    animation: none;
+  }
+}
