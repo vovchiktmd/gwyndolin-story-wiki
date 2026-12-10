@@ -61,6 +61,7 @@
       <button class="nav-tab" data-tab="anorlondo" id="tab-anorlondo">Anor Londo &amp; NPC</button>
       <button class="nav-tab" data-tab="minigames" id="tab-minigames">Minigames</button>
       <button class="nav-tab" data-tab="buffs" id="tab-buffs">Buffs &amp; Debuffs</button>
+      <button class="nav-tab" data-tab="gallery" id="tab-gallery">Gallery</button>
     </nav>
   </header>
 
@@ -85,6 +86,26 @@
     <div class="modal-frame">
       <button class="modal-close" id="modalCloseBtn" type="button" aria-label="Close">✕</button>
       <div id="modalBody"></div>
+    </div>
+  </div>
+
+  <!-- FULLSCREEN GALLERY LIGHTBOX -->
+  <div class="lightbox-backdrop hidden" id="galleryLightbox" role="dialog" aria-modal="true">
+    <button class="lightbox-close" id="lightboxCloseBtn" type="button" aria-label="Close">✕</button>
+    <button class="lightbox-nav lightbox-prev" id="lightboxPrevBtn" type="button" aria-label="Previous">‹</button>
+    <button class="lightbox-nav lightbox-next" id="lightboxNextBtn" type="button" aria-label="Next">›</button>
+    <div class="lightbox-stage">
+      <img id="lightboxImg" src="" alt="" />
+      <div class="lightbox-bar">
+        <div class="lightbox-info">
+          <div class="lightbox-title" id="lightboxTitle"></div>
+          <div class="lightbox-meta" id="lightboxMeta"></div>
+        </div>
+        <div class="lightbox-actions">
+          <button class="btn btn-gold" id="lightboxDownloadBtn" type="button">⬇ Download</button>
+          <a class="btn btn-outline" id="lightboxOpenRaw" href="#" target="_blank" rel="noopener">↗</a>
+        </div>
+      </div>
     </div>
   </div>
 

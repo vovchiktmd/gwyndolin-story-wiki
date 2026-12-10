@@ -52,6 +52,13 @@
   let allSpoilersOpen = false;
   const openSpoilers = new Set();
 
+  // Gallery state (auto-synced from assets/gallery/ via GitHub API + local cache)
+  let galleryState = 'idle'; // 'idle' | 'loading' | 'ready' | 'error'
+  let galleryItems = [];
+  let activeGalleryFolder = 'all';
+  let lightboxIndex = -1;
+  let lightboxList = [];
+
   // DOM refs
   const appRoot = document.getElementById('appRoot');
   const searchInput = document.getElementById('globalSearch');
@@ -59,6 +66,15 @@
   const modal = document.getElementById('itemModal');
   const modalBody = document.getElementById('modalBody');
   const modalCloseBtn = document.getElementById('modalCloseBtn');
+  const lightbox = document.getElementById('galleryLightbox');
+  const lightboxImg = document.getElementById('lightboxImg');
+  const lightboxTitle = document.getElementById('lightboxTitle');
+  const lightboxMeta = document.getElementById('lightboxMeta');
+  const lightboxDownloadBtn = document.getElementById('lightboxDownloadBtn');
+  const lightboxOpenRaw = document.getElementById('lightboxOpenRaw');
+  const lightboxCloseBtn = document.getElementById('lightboxCloseBtn');
+  const lightboxPrevBtn = document.getElementById('lightboxPrevBtn');
+  const lightboxNextBtn = document.getElementById('lightboxNextBtn');
 
   const T = () => DB.ui[lang] || DB.ui.en;
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
@@ -787,6 +803,7 @@
           <p class="hero-desc">${esc(t.heroDesc)}</p>
           <div class="hero-actions">
             <button class="btn btn-gold" id="heroStoryBtn">📖 ${esc(t.btnStartStory)}</button>
+            <button class="btn btn-outline" data-goto-tab="gallery">🖼️ ${esc(t.btnGallery || t.navGallery || 'Gallery')}</button>
             <a class="btn btn-outline" href="${DB.meta.steamUrl}" target="_blank" rel="noopener">🎮 ${esc(t.btnSteam)}</a>
             <a class="btn btn-outline" href="${DB.meta.donateUrl}" target="_blank" rel="noopener">☕ ${esc(t.btnDonate)}</a>
           </div>
@@ -1300,6 +1317,371 @@
     `;
   }
 
+  // ==========================================================================
+  // AUTO-SYNC ART & WALLPAPER GALLERY (GitHub API + Subfolders + Direct Download)
+  // ==========================================================================
+  const GALLERY_CACHE_KEY = 'gwyndolin_wiki_gallery_cache_v1';
+  const GALLERY_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+  const GALLERY_IMG_RE = /\.(png|jpe?g|webp|gif|avif)$/i;
+
+  function formatFileSize(bytes) {
+    if (!bytes || bytes <= 0) return '';
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  }
+
+  function prettifyFileTitle(filename) {
+    return String(filename || '')
+      .replace(/\.[^.]+$/, '')
+      .replace(/[_-]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim() || filename;
+  }
+
+  function encodeRelativePath(relPath) {
+    return String(relPath || '')
+      .split('/')
+      .map(seg => encodeURIComponent(seg))
+      .join('/');
+  }
+
+  function normalizeGalleryEntry(fileObj, folderName = '') {
+    const ext = (fileObj.name.split('.').pop() || '').toUpperCase();
+    const relPath = encodeRelativePath(fileObj.path);
+    const rawUrl = fileObj.download_url || relPath;
+    return {
+      name: fileObj.name,
+      title: prettifyFileTitle(fileObj.name),
+      path: fileObj.path,
+      src: relPath,
+      rawUrl,
+      size: fileObj.size || 0,
+      ext,
+      folder: folderName || '',
+      width: 0,
+      height: 0
+    };
+  }
+
+  async function fetchGitHubDir(owner, repo, branch, dirPath) {
+    const encodedPath = encodeRelativePath(dirPath);
+    const apiUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${encodedPath}?ref=${encodeURIComponent(branch)}`;
+    const res = await fetch(apiUrl, { headers: { Accept: 'application/vnd.github.v3+json' } });
+    if (res.status === 404) return [];
+    if (!res.ok) throw new Error(`GitHub API ${res.status}`);
+    const data = await res.json();
+    return Array.isArray(data) ? data : [];
+  }
+
+  async function loadGallery(forceRefresh = false) {
+    if (galleryState === 'loading') return;
+
+    const cfg = DB.meta.gallery || {
+      owner: 'vovchiktmd',
+      repo: 'gwyndolin-story-wiki',
+      branch: 'main',
+      folder: 'assets/gallery'
+    };
+
+    // 1. Check fresh local cache first (prevents hitting GitHub's 60/hr rate limit)
+    let staleCache = null;
+    try {
+      const cachedRaw = localStorage.getItem(GALLERY_CACHE_KEY);
+      if (cachedRaw) {
+        const parsed = JSON.parse(cachedRaw);
+        if (parsed && Array.isArray(parsed.items)) {
+          staleCache = parsed.items;
+          if (!forceRefresh && (Date.now() - (parsed.ts || 0) < GALLERY_CACHE_TTL_MS)) {
+            galleryItems = parsed.items;
+            galleryState = 'ready';
+            if (activeTab === 'gallery') render();
+            return;
+          }
+        }
+      }
+    } catch (_) {}
+
+    galleryState = 'loading';
+    if (activeTab === 'gallery') render();
+
+    try {
+      const rootEntries = await fetchGitHubDir(cfg.owner, cfg.repo, cfg.branch, cfg.folder);
+      const found = [];
+      const subdirs = [];
+
+      for (const entry of rootEntries) {
+        if (entry.type === 'file' && GALLERY_IMG_RE.test(entry.name)) {
+          found.push(normalizeGalleryEntry(entry, ''));
+        } else if (entry.type === 'dir' && subdirs.length < 8) {
+          subdirs.push(entry);
+        }
+      }
+
+      // Optional: automatically pull 1-level subfolders inside assets/gallery/ as categories!
+      if (subdirs.length) {
+        const subResults = await Promise.all(
+          subdirs.map(d =>
+            fetchGitHubDir(cfg.owner, cfg.repo, cfg.branch, d.path)
+              .then(list => ({ dirName: d.name, list }))
+              .catch(() => ({ dirName: d.name, list: [] }))
+          )
+        );
+        for (const { dirName, list } of subResults) {
+          for (const entry of list) {
+            if (entry.type === 'file' && GALLERY_IMG_RE.test(entry.name)) {
+              found.push(normalizeGalleryEntry(entry, dirName));
+            }
+          }
+        }
+      }
+
+      found.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+      galleryItems = found;
+      galleryState = 'ready';
+
+      try {
+        localStorage.setItem(GALLERY_CACHE_KEY, JSON.stringify({ ts: Date.now(), items: found }));
+      } catch (_) {}
+    } catch (_) {
+      // Fallback: try optional local manifest assets/gallery/manifest.json, or stale cache
+      let recovered = false;
+      try {
+        const mRes = await fetch(`${cfg.folder}/manifest.json`);
+        if (mRes.ok) {
+          const mList = await mRes.json();
+          if (Array.isArray(mList)) {
+            galleryItems = mList
+              .filter(n => typeof n === 'string' && GALLERY_IMG_RE.test(n))
+              .map(n => normalizeGalleryEntry({ name: n.split('/').pop(), path: `${cfg.folder}/${n}`, size: 0 }, n.includes('/') ? n.split('/')[0] : ''));
+            galleryState = 'ready';
+            recovered = true;
+          }
+        }
+      } catch (_) {}
+
+      if (!recovered && staleCache) {
+        galleryItems = staleCache;
+        galleryState = 'ready';
+      } else if (!recovered) {
+        galleryState = 'error';
+      }
+    }
+
+    if (activeTab === 'gallery') render();
+  }
+
+  function getFilteredGalleryItems() {
+    if (activeGalleryFolder === 'all') return galleryItems;
+    if (activeGalleryFolder === '__general__') return galleryItems.filter(it => !it.folder);
+    return galleryItems.filter(it => it.folder === activeGalleryFolder);
+  }
+
+  async function triggerImageDownload(item, btnEl = null) {
+    if (!item) return;
+    const t = T();
+    const origText = btnEl ? btnEl.textContent : '';
+    if (btnEl) {
+      btnEl.disabled = true;
+      btnEl.textContent = `⏳ ${t.galleryDownloading || 'Saving...'}`;
+    }
+
+    try {
+      const fetchUrl = window.location.protocol.startsWith('http') ? item.src : item.rawUrl;
+      const res = await fetch(fetchUrl);
+      if (!res.ok) throw new Error('fetch failed');
+      const blob = await res.blob();
+      const objUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = objUrl;
+      a.download = item.name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(objUrl), 2500);
+    } catch (_) {
+      // Direct fallback link
+      const a = document.createElement('a');
+      a.href = item.src;
+      a.download = item.name;
+      a.target = '_blank';
+      a.rel = 'noopener';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    } finally {
+      if (btnEl) {
+        btnEl.disabled = false;
+        btnEl.textContent = origText;
+      }
+    }
+  }
+
+  function updateLightboxView() {
+    if (!lightbox || lightboxIndex < 0 || lightboxIndex >= lightboxList.length) return;
+    const item = lightboxList[lightboxIndex];
+    const t = T();
+
+    lightboxImg.dataset.fb = '';
+    lightboxImg.src = item.src;
+    lightboxImg.alt = item.title;
+    lightboxImg.onerror = () => {
+      if (!lightboxImg.dataset.fb && item.rawUrl && item.rawUrl !== item.src) {
+        lightboxImg.dataset.fb = '1';
+        lightboxImg.src = item.rawUrl;
+      }
+    };
+    lightboxImg.onload = () => {
+      if (lightboxImg.naturalWidth && lightboxImg.naturalHeight) {
+        item.width = lightboxImg.naturalWidth;
+        item.height = lightboxImg.naturalHeight;
+        refreshLightboxMeta(item);
+      }
+    };
+
+    lightboxTitle.textContent = item.title;
+    refreshLightboxMeta(item);
+    lightboxDownloadBtn.textContent = `⬇ ${t.galleryDownload || 'Download'}`;
+    lightboxOpenRaw.href = item.src;
+    lightboxOpenRaw.textContent = `↗ ${t.galleryOpenTab || 'Original'}`;
+
+    const showNav = lightboxList.length > 1;
+    lightboxPrevBtn.classList.toggle('hidden', !showNav);
+    lightboxNextBtn.classList.toggle('hidden', !showNav);
+  }
+
+  function refreshLightboxMeta(item) {
+    const parts = [`${lightboxIndex + 1} / ${lightboxList.length}`];
+    if (item.folder) parts.push(item.folder);
+    if (item.width && item.height) parts.push(`${item.width}×${item.height}`);
+    if (item.ext) parts.push(item.ext);
+    if (item.size) parts.push(formatFileSize(item.size));
+    lightboxMeta.textContent = parts.join(' • ');
+  }
+
+  function openGalleryLightbox(index) {
+    lightboxList = getFilteredGalleryItems();
+    if (!lightboxList.length) return;
+    lightboxIndex = Math.max(0, Math.min(index, lightboxList.length - 1));
+    updateLightboxView();
+    lightbox.classList.remove('hidden');
+    document.body.style.overflow = 'hidden';
+  }
+
+  function closeGalleryLightbox() {
+    if (!lightbox) return;
+    lightbox.classList.add('hidden');
+    lightboxIndex = -1;
+    if (modal.classList.contains('hidden')) {
+      document.body.style.overflow = '';
+    }
+  }
+
+  function stepGalleryLightbox(delta) {
+    if (!lightboxList.length || lightboxIndex < 0) return;
+    lightboxIndex = (lightboxIndex + delta + lightboxList.length) % lightboxList.length;
+    updateLightboxView();
+  }
+
+  function hydrateGalleryResolutions() {
+    document.querySelectorAll('.gallery-thumb-img').forEach(img => {
+      const idx = Number(img.dataset.galIdx);
+      const list = getFilteredGalleryItems();
+      const item = list[idx];
+      if (!item) return;
+
+      const writeRes = () => {
+        if (!img.naturalWidth || !img.naturalHeight) return;
+        item.width = img.naturalWidth;
+        item.height = img.naturalHeight;
+        const chip = img.closest('.gallery-card')?.querySelector('.res-chip');
+        if (chip) {
+          chip.textContent = `${item.width}×${item.height}`;
+          chip.classList.remove('hidden');
+        }
+      };
+
+      if (img.complete && img.naturalWidth) writeRes();
+      else img.addEventListener('load', writeRes, { once: true });
+    });
+  }
+
+  function renderGallery() {
+    const t = T();
+    if (galleryState === 'idle') {
+      loadGallery(false);
+    }
+
+    const folders = Array.from(new Set(galleryItems.map(it => it.folder).filter(Boolean)));
+    const hasRootItems = galleryItems.some(it => !it.folder);
+    const filtered = getFilteredGalleryItems();
+
+    let bodyHtml = '';
+    if (galleryState === 'loading' || galleryState === 'idle') {
+      bodyHtml = `<div class="darkmoon-panel gallery-status-box"><h3>🖼️ ${esc(t.galleryLoading || 'Loading...')}</h3></div>`;
+    } else if (galleryState === 'error') {
+      bodyHtml = `<div class="darkmoon-panel gallery-status-box">
+        <h3>⚠️ ${esc(t.galleryError || 'Could not load gallery.')}</h3>
+        <div style="margin-top:14px;"><button class="btn btn-outline" id="galleryRetryBtn">↻ ${esc(t.galleryRefresh || 'Refresh')}</button></div>
+      </div>`;
+    } else if (galleryItems.length === 0) {
+      bodyHtml = `<div class="darkmoon-panel gallery-status-box">
+        <h3>🖼️ ${esc(t.galleryEmpty || 'Gallery is empty.')}</h3>
+      </div>`;
+    } else {
+      bodyHtml = `
+        <div class="gallery-grid">
+          ${filtered.map((item, idx) => `
+            <article class="gallery-card">
+              <div class="gallery-thumb-wrap" data-open-gallery="${idx}">
+                <img src="${esc(item.src)}" alt="${esc(item.title)}" class="gallery-thumb-img" data-gal-idx="${idx}" loading="lazy"
+                     onerror="if(!this.dataset.fb && '${esc(item.rawUrl)}' !== '${esc(item.src)}'){this.dataset.fb='1';this.src='${esc(item.rawUrl)}';}" />
+                ${item.folder ? `<span class="gallery-folder-tag">${esc(item.folder)}</span>` : ''}
+                <div class="gallery-thumb-overlay">
+                  <span class="gallery-zoom-chip">🔍 ${esc(t.galleryViewFull || 'Full View')}</span>
+                </div>
+              </div>
+              <div class="gallery-card-foot">
+                <div class="gallery-card-info">
+                  <div class="gallery-card-title" title="${esc(item.title)}">${esc(item.title)}</div>
+                  <div class="gallery-card-meta">
+                    <span class="gallery-meta-chip res-chip ${item.width ? '' : 'hidden'}">${item.width ? `${item.width}×${item.height}` : ''}</span>
+                    ${item.ext ? `<span class="gallery-meta-chip">${esc(item.ext)}</span>` : ''}
+                    ${item.size ? `<span class="gallery-meta-chip">${esc(formatFileSize(item.size))}</span>` : ''}
+                  </div>
+                </div>
+                <button class="btn btn-outline gallery-dl-btn" type="button" data-download-gallery="${idx}">⬇ ${esc(t.galleryDownload || 'Download')}</button>
+              </div>
+            </article>
+          `).join('')}
+        </div>
+      `;
+    }
+
+    return `
+      <div class="section-header">
+        <h1>🖼️ ${esc(t.galleryTitle || 'Art & Wallpaper Gallery')}</h1>
+        <p>${esc(t.gallerySub || '')}</p>
+      </div>
+
+      <div class="gallery-toolbar">
+        <div class="gallery-toolbar-left">
+          ${folders.length ? `
+            <button class="filter-pill ${activeGalleryFolder === 'all' ? 'active' : ''}" data-gallery-folder="all">${esc(t.galleryAll || 'All')}</button>
+            ${hasRootItems ? `<button class="filter-pill ${activeGalleryFolder === '__general__' ? 'active' : ''}" data-gallery-folder="__general__">${esc(t.galleryGeneral || 'General')}</button>` : ''}
+            ${folders.map(f => `<button class="filter-pill ${activeGalleryFolder === f ? 'active' : ''}" data-gallery-folder="${esc(f)}">${esc(f)}</button>`).join('')}
+          ` : ''}
+        </div>
+        <div class="gallery-toolbar-right">
+          ${galleryState === 'ready' ? `<span class="gallery-count-pill">${filtered.length} ${esc(t.galleryCount || 'artworks')}</span>` : ''}
+          <button class="btn btn-outline gallery-refresh-btn" id="galleryRefreshBtn" type="button">↻ ${esc(t.galleryRefresh || 'Refresh')}</button>
+        </div>
+      </div>
+
+      ${bodyHtml}
+    `;
+  }
+
   function renderSearchResults() {
     const t = T();
     const q = searchQuery.trim().toLowerCase();
@@ -1545,6 +1927,8 @@
     document.getElementById('tab-anorlondo').textContent = t.navAnor;
     document.getElementById('tab-minigames').textContent = t.navMinigames;
     document.getElementById('tab-buffs').textContent = t.navBuffs;
+    const tabGal = document.getElementById('tab-gallery');
+    if (tabGal) tabGal.textContent = t.navGallery || 'Gallery';
 
     document.querySelectorAll('.lang-btn').forEach(btn => {
       btn.classList.toggle('active', btn.dataset.lang === lang);
@@ -1574,9 +1958,14 @@
       appRoot.innerHTML = renderMinigames();
     } else if (activeTab === 'buffs') {
       appRoot.innerHTML = renderBuffs();
+    } else if (activeTab === 'gallery') {
+      appRoot.innerHTML = renderGallery();
     }
 
     initNpcStageAnimators();
+    if (activeTab === 'gallery' && !searchQuery.trim()) {
+      hydrateGalleryResolutions();
+    }
   }
 
   function trackPageView(tab) {
@@ -1689,6 +2078,32 @@
       openItemModal(itemTrigger.dataset.openItem);
       return;
     }
+
+    const galFolderBtn = e.target.closest('[data-gallery-folder]');
+    if (galFolderBtn) {
+      activeGalleryFolder = galFolderBtn.dataset.galleryFolder;
+      render();
+      return;
+    }
+
+    if (e.target.closest('#galleryRefreshBtn') || e.target.closest('#galleryRetryBtn')) {
+      loadGallery(true);
+      return;
+    }
+
+    const galDlBtn = e.target.closest('[data-download-gallery]');
+    if (galDlBtn) {
+      const idx = Number(galDlBtn.dataset.downloadGallery);
+      const list = getFilteredGalleryItems();
+      if (list[idx]) triggerImageDownload(list[idx], galDlBtn);
+      return;
+    }
+
+    const galOpen = e.target.closest('[data-open-gallery]');
+    if (galOpen) {
+      openGalleryLightbox(Number(galOpen.dataset.openGallery));
+      return;
+    }
   });
 
   searchInput.addEventListener('input', (e) => {
@@ -1705,11 +2120,34 @@
 
   modalCloseBtn.addEventListener('click', closeModal);
   modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
+
+  if (lightbox) {
+    lightboxCloseBtn?.addEventListener('click', closeGalleryLightbox);
+    lightboxPrevBtn?.addEventListener('click', () => stepGalleryLightbox(-1));
+    lightboxNextBtn?.addEventListener('click', () => stepGalleryLightbox(1));
+    lightboxDownloadBtn?.addEventListener('click', () => {
+      if (lightboxIndex >= 0 && lightboxList[lightboxIndex]) {
+        triggerImageDownload(lightboxList[lightboxIndex], lightboxDownloadBtn);
+      }
+    });
+    lightbox.addEventListener('click', (e) => {
+      if (e.target === lightbox) closeGalleryLightbox();
+    });
+  }
+
+  document.addEventListener('keydown', (e) => {
+    if (lightbox && !lightbox.classList.contains('hidden')) {
+      if (e.key === 'Escape') closeGalleryLightbox();
+      else if (e.key === 'ArrowLeft') stepGalleryLightbox(-1);
+      else if (e.key === 'ArrowRight') stepGalleryLightbox(1);
+      return;
+    }
+    if (e.key === 'Escape') closeModal();
+  });
 
   // Initial hash routing
   const initialHash = window.location.hash.replace('#', '');
-  if (['home', 'story', 'bosses', 'items', 'anorlondo', 'minigames', 'buffs'].includes(initialHash)) {
+  if (['home', 'story', 'bosses', 'items', 'anorlondo', 'minigames', 'buffs', 'gallery'].includes(initialHash)) {
     activeTab = initialHash;
   }
 
