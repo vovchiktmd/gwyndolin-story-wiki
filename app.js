@@ -127,8 +127,11 @@
   // ==========================================================================
   // ANIMATED NPC, BOSS & KNIGHT WEAPON SHOWCASE ENGINE (v4.2)
   // Mirrors KnightWeaponVisuals.cs, PontiffSulyvahn.cs, AldrichBoss.cs & Gwyndolin.cs
+  // Auto-scans exact non-transparent pixel bounds so every character stands
+  // squarely on their pedestal with zero floating or off-center drift.
   // ==========================================================================
   const spriteImgCache = new Map();
+  const sheetBoundsCache = new Map();
   let activeNpcAnimRaf = null;
   let activeNpcStages = [];
 
@@ -155,6 +158,169 @@
     img.src = src;
     spriteImgCache.set(key, entry);
     return entry;
+  }
+
+  function getWalkBounds(img, cacheKey, frames, getRectFn, fallback) {
+    if (sheetBoundsCache.has(cacheKey)) return sheetBoundsCache.get(cacheKey);
+
+    try {
+      const c = document.createElement('canvas');
+      const g = c.getContext('2d', { willReadFrequently: true });
+      if (!g) throw new Error('no 2d ctx');
+
+      let uMinX = Infinity;
+      let uMaxX = -Infinity;
+      let uMinY = Infinity;
+      let uMaxY = -Infinity;
+      const perFrameBottom = {};
+
+      for (let i = 0; i < frames.length; i++) {
+        const f = frames[i];
+        const r = getRectFn(f);
+        if (r.sw <= 0 || r.sh <= 0) continue;
+        if (c.width !== r.sw || c.height !== r.sh) {
+          c.width = r.sw;
+          c.height = r.sh;
+        } else {
+          g.clearRect(0, 0, r.sw, r.sh);
+        }
+        g.drawImage(img, r.sx, r.sy, r.sw, r.sh, 0, 0, r.sw, r.sh);
+        const data = g.getImageData(0, 0, r.sw, r.sh).data;
+
+        let minX = r.sw;
+        let maxX = -1;
+        let minY = r.sh;
+        let maxY = -1;
+
+        for (let y = 0; y < r.sh; y++) {
+          const rowOff = y * r.sw * 4;
+          for (let x = 0; x < r.sw; x++) {
+            if (data[rowOff + x * 4 + 3] > 20) {
+              if (x < minX) minX = x;
+              if (x > maxX) maxX = x;
+              if (y < minY) minY = y;
+              if (y > maxY) maxY = y;
+            }
+          }
+        }
+
+        if (maxX >= minX && maxY >= minY) {
+          if (minX < uMinX) uMinX = minX;
+          if (maxX > uMaxX) uMaxX = maxX;
+          if (minY < uMinY) uMinY = minY;
+          if (maxY > uMaxY) uMaxY = maxY;
+          perFrameBottom[f] = maxY + 1;
+        }
+      }
+
+      if (uMaxX >= uMinX && uMaxY >= uMinY) {
+        const res = {
+          minX: uMinX,
+          maxX: uMaxX,
+          minY: uMinY,
+          maxY: uMaxY,
+          contentW: uMaxX - uMinX + 1,
+          contentH: uMaxY - uMinY + 1,
+          centerX: (uMinX + uMaxX + 1) * 0.5,
+          bottomY: uMaxY + 1,
+          perFrameBottom
+        };
+        sheetBoundsCache.set(cacheKey, res);
+        return res;
+      }
+    } catch (_) {
+      // Safe fallback when opened locally via file:// (canvas taint restriction)
+    }
+
+    sheetBoundsCache.set(cacheKey, fallback);
+    return fallback;
+  }
+
+  function drawPedestal(ctx, cx, floorY, rx, ry, theme) {
+    const palettes = {
+      dark: {
+        glow: 'rgba(235, 55, 42, 0.34)',
+        rim: 'rgba(235, 92, 68, 0.62)',
+        inner: 'rgba(255, 175, 130, 0.20)',
+        top: 'rgba(42, 22, 30, 0.92)',
+        bot: 'rgba(14, 7, 14, 0.96)'
+      },
+      abyss: {
+        glow: 'rgba(155, 58, 255, 0.38)',
+        rim: 'rgba(175, 110, 255, 0.65)',
+        inner: 'rgba(115, 225, 255, 0.22)',
+        top: 'rgba(34, 18, 56, 0.92)',
+        bot: 'rgba(10, 6, 22, 0.96)'
+      },
+      gold: {
+        glow: 'rgba(238, 198, 102, 0.32)',
+        rim: 'rgba(242, 210, 126, 0.68)',
+        inner: 'rgba(255, 240, 190, 0.24)',
+        top: 'rgba(40, 34, 52, 0.90)',
+        bot: 'rgba(14, 12, 26, 0.96)'
+      },
+      silver: {
+        glow: 'rgba(135, 198, 255, 0.30)',
+        rim: 'rgba(182, 220, 255, 0.62)',
+        inner: 'rgba(230, 244, 255, 0.22)',
+        top: 'rgba(28, 36, 58, 0.90)',
+        bot: 'rgba(10, 14, 28, 0.96)'
+      },
+      pontiff: {
+        glow: 'rgba(150, 110, 235, 0.34)',
+        rim: 'rgba(225, 185, 110, 0.62)',
+        inner: 'rgba(145, 205, 255, 0.22)',
+        top: 'rgba(34, 26, 52, 0.92)',
+        bot: 'rgba(11, 9, 22, 0.96)'
+      }
+    };
+    const pal = palettes[theme] || palettes.silver;
+
+    ctx.save();
+
+    // 1. Soft atmospheric under-glow
+    const glowGrad = ctx.createRadialGradient(cx, floorY + 2, 2, cx, floorY + 2, rx * 1.25);
+    glowGrad.addColorStop(0, pal.glow);
+    glowGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = glowGrad;
+    ctx.beginPath();
+    ctx.ellipse(cx, floorY + 2, rx * 1.25, ry * 1.65, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 2. Sculpted stone pedestal disc
+    const discGrad = ctx.createLinearGradient(cx, floorY - ry, cx, floorY + ry + 3);
+    discGrad.addColorStop(0, pal.top);
+    discGrad.addColorStop(1, pal.bot);
+    ctx.fillStyle = discGrad;
+    ctx.beginPath();
+    ctx.ellipse(cx, floorY + 2, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Outer metallic/runic rim
+    ctx.strokeStyle = pal.rim;
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    ctx.ellipse(cx, floorY + 2, rx, ry, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Subtle inner highlight ring
+    ctx.strokeStyle = pal.inner;
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.ellipse(cx, floorY + 1.5, rx * 0.78, ry * 0.68, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // 3. Grounded contact shadow directly beneath the feet
+    const shGrad = ctx.createRadialGradient(cx, floorY + 1, 1, cx, floorY + 1, rx * 0.68);
+    shGrad.addColorStop(0, 'rgba(0, 0, 0, 0.62)');
+    shGrad.addColorStop(0.65, 'rgba(0, 0, 0, 0.28)');
+    shGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = shGrad;
+    ctx.beginPath();
+    ctx.ellipse(cx, floorY + 1, rx * 0.68, ry * 0.56, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
   }
 
   function stopNpcStageAnimators() {
@@ -315,7 +481,7 @@
   }
 
   function renderAnimatedStage(stage, nowMs) {
-    const { canvas, ctx, type, width, height } = stage;
+    const { ctx, type, width, height } = stage;
     const entry = stage.spriteEntry;
     if (!entry || !entry.loaded) return;
 
@@ -330,40 +496,31 @@
     const dir = stage.dir || 1;
     const flipH = dir === 1; // All base NPC/Boss sprite sheets face LEFT; flipH faces RIGHT
 
-    // Subtle ground aura ellipse
-    ctx.save();
-    const floorY = type === 'Gwyndolin' ? height - 18 : (stage.isKnight ? height - 34 : height - 14);
-    const floorGrad = ctx.createRadialGradient(width * 0.5, floorY, 4, width * 0.5, floorY, width * 0.42);
-    if (type === 'DarkKnight') {
-      floorGrad.addColorStop(0, 'rgba(235, 55, 45, 0.30)');
-      floorGrad.addColorStop(1, 'rgba(235, 55, 45, 0)');
-    } else if (type === 'AldrichBoss') {
-      floorGrad.addColorStop(0, 'rgba(155, 65, 255, 0.34)');
-      floorGrad.addColorStop(1, 'rgba(155, 65, 255, 0)');
-    } else if (type === 'SilverKnightGuard' || type === 'Gwyndolin') {
-      floorGrad.addColorStop(0, 'rgba(242, 205, 118, 0.28)');
-      floorGrad.addColorStop(1, 'rgba(242, 205, 118, 0)');
-    } else {
-      floorGrad.addColorStop(0, 'rgba(135, 195, 255, 0.26)');
-      floorGrad.addColorStop(1, 'rgba(135, 195, 255, 0)');
-    }
-    ctx.fillStyle = floorGrad;
-    ctx.beginPath();
-    ctx.ellipse(width * 0.5, floorY, width * 0.40, 9, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-
     if (type === 'PontiffSulyvahn') {
       const fw = 380;
       const fh = 266;
       const stepY = 267;
       const walkFrames = [0, 1, 2];
-      const frame = stage.reducedMotion ? 1 : walkFrames[Math.floor(nowMs / 170) % walkFrames.length];
+      const frame = stage.reducedMotion ? 1 : walkFrames[Math.floor(nowMs / 190) % walkFrames.length];
       const sy = 1 + frame * stepY;
-      // Walking frames occupy central ~250px of 380px sheet, so scale cleanly to fill stage
-      const scale = Math.min((width - 8) / 250, (height - 16) / fh);
-      const bob = stage.reducedMotion ? 0 : Math.sin(nowMs * 0.008) * 1.5;
-      drawStageFrame(ctx, img, 0, sy, fw, fh, width * 0.5, height * 0.52 + bob, scale, flipH);
+
+      const bounds = getWalkBounds(
+        img,
+        `Pontiff:${img.src}`,
+        walkFrames,
+        (f) => ({ sx: 0, sy: 1 + f * stepY, sw: fw, sh: fh }),
+        { contentW: 215, contentH: 230, centerX: 190, bottomY: 252, perFrameBottom: { 0: 252, 1: 252, 2: 252 } }
+      );
+
+      const floorY = height - 22;
+      drawPedestal(ctx, width * 0.5, floorY, 68, 10, 'pontiff');
+
+      const scale = Math.min((width - 26) / bounds.contentW, (floorY - 14) / bounds.contentH);
+      const frameBot = bounds.perFrameBottom[frame] || bounds.bottomY;
+      const cx = width * 0.5 + (flipH ? 1 : -1) * (bounds.centerX - fw * 0.5) * scale;
+      const cy = (floorY + 1) - (frameBot - fh * 0.5) * scale;
+
+      drawStageFrame(ctx, img, 0, sy, fw, fh, cx, cy, scale, flipH);
       return;
     }
 
@@ -372,11 +529,26 @@
       const fh = 272;
       const stepY = 273;
       const walkFrames = [1, 2, 3, 4];
-      const frame = stage.reducedMotion ? 1 : walkFrames[Math.floor(nowMs / 145) % walkFrames.length];
+      const frame = stage.reducedMotion ? 1 : walkFrames[Math.floor(nowMs / 155) % walkFrames.length];
       const sy = 1 + frame * stepY;
-      const scale = Math.min((width - 10) / fw, (height - 20) / fh) * 1.06;
-      const crawlWave = stage.reducedMotion ? 0 : Math.sin(nowMs * 0.007) * 2.0;
-      drawStageFrame(ctx, img, 0, sy, fw, fh, width * 0.5, height * 0.56 + crawlWave, scale, flipH);
+
+      const bounds = getWalkBounds(
+        img,
+        `Aldrich:${img.src}`,
+        walkFrames,
+        (f) => ({ sx: 0, sy: 1 + f * stepY, sw: fw, sh: fh }),
+        { contentW: 410, contentH: 205, centerX: 255, bottomY: 244, perFrameBottom: { 1: 244, 2: 244, 3: 244, 4: 244 } }
+      );
+
+      const floorY = height - 22;
+      drawPedestal(ctx, width * 0.5, floorY, 82, 11, 'abyss');
+
+      const scale = Math.min((width - 20) / bounds.contentW, (floorY - 24) / bounds.contentH);
+      const frameBot = bounds.perFrameBottom[frame] || bounds.bottomY;
+      const cx = width * 0.5 + (flipH ? 1 : -1) * (bounds.centerX - fw * 0.5) * scale;
+      const cy = (floorY + 3) - (frameBot - fh * 0.5) * scale;
+
+      drawStageFrame(ctx, img, 0, sy, fw, fh, cx, cy, scale, flipH);
       return;
     }
 
@@ -384,11 +556,26 @@
       const frameCount = 25;
       const fw = nw;
       const fh = Math.floor(nh / frameCount);
-      // Frames 2..15 = 14-frame Terraria Town NPC walk cycle
-      const frame = stage.reducedMotion ? 0 : (2 + (Math.floor(nowMs / 95) % 14));
+      const walkFrames = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+      const frame = stage.reducedMotion ? 0 : walkFrames[Math.floor(nowMs / 95) % walkFrames.length];
       const sy = frame * fh;
-      const scale = Math.min((width - 14) / fw, (height - 22) / fh);
-      drawStageFrame(ctx, img, 0, sy, fw, fh, width * 0.5, height * 0.47, scale, flipH);
+
+      const bounds = getWalkBounds(
+        img,
+        `Gwyndolin:${img.src}`,
+        walkFrames,
+        (f) => ({ sx: 0, sy: f * fh, sw: fw, sh: fh }),
+        { contentW: fw * 0.9, contentH: fh * 0.92, centerX: fw * 0.5, bottomY: fh - 1, perFrameBottom: {} }
+      );
+
+      const floorY = height - 26;
+      drawPedestal(ctx, width * 0.5, floorY, 34, 6, 'gold');
+
+      const scale = Math.min((width - 18) / bounds.contentW, (floorY - 7) / bounds.contentH);
+      const cx = width * 0.5 + (flipH ? 1 : -1) * (bounds.centerX - fw * 0.5) * scale;
+      const cy = (floorY + 1) - (bounds.bottomY - fh * 0.5) * scale;
+
+      drawStageFrame(ctx, img, 0, sy, fw, fh, cx, cy, scale, flipH);
       return;
     }
 
@@ -396,7 +583,8 @@
       const frameCount = 14;
       const fw = nw;
       const fh = Math.floor(nh / frameCount);
-      const frame = stage.reducedMotion ? 0 : (1 + (Math.floor(nowMs / (type === 'DarkKnight' ? 125 : 108)) % 12));
+      const walkFrames = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+      const frame = stage.reducedMotion ? 0 : walkFrames[Math.floor(nowMs / (type === 'DarkKnight' ? 120 : 105)) % walkFrames.length];
       const sy = frame * fh;
 
       // Cycle weapon every 3000ms (unless reduced motion; click always swaps!)
@@ -407,11 +595,24 @@
         stage.updateLabel();
       }
 
-      const npcScale = Math.min((width - 18) / 108, (height - 32) / 96);
-      const cx = width * 0.5 + (dir === 1 ? 2 : -2);
-      const cy = height * 0.51;
+      const bounds = getWalkBounds(
+        img,
+        `Knight:${type}:${img.src}`,
+        walkFrames,
+        (f) => ({ sx: 0, sy: f * fh, sw: fw, sh: fh }),
+        { contentW: fw * 0.85, contentH: fh * 0.92, centerX: fw * 0.5, bottomY: fh - 1, perFrameBottom: {} }
+      );
 
-      // Exact KnightWeaponVisuals.GetHandScreenPosition math
+      const floorY = height - 46;
+      const pedestalTheme = type === 'DarkKnight' ? 'dark' : (type === 'SilverKnightGuard' ? 'gold' : 'silver');
+      drawPedestal(ctx, width * 0.5, floorY, 54, 9, pedestalTheme);
+
+      // Fit knight + tall shoulder weapons cleanly above floorY without clipping at top
+      const npcScale = Math.min((width - 26) / 106, (floorY - 12) / 80);
+      const cx = width * 0.5 + (flipH ? 1 : -1) * (bounds.centerX - fw * 0.5) * npcScale;
+      const cy = (floorY + 1) - (bounds.bottomY - fh * 0.5) * npcScale;
+
+      // Exact KnightWeaponVisuals.GetHandScreenPosition math anchored to (cx, cy)
       const halfW = fw * 0.5;
       const halfH = fh * 0.5;
       const rawOffsetX = 9 - halfW;
@@ -434,23 +635,24 @@
         drawKnightWeaponOnCanvas(ctx, activeWeapon, handX, handY, dir, npcScale);
       }
 
-      // 2. Knight body on top
+      // 2. Knight body planted squarely on the pedestal
       drawStageFrame(ctx, img, 0, sy, fw, fh, cx, cy, npcScale, flipH);
 
-      // 3. Dark Knight glowing crimson eye (EyeOffsetX = 4, EyeOffsetY = -5 from DarkKnight.cs)
+      // 3. Dark Knight subtle glowing crimson visor eye (EyeOffsetX = 4, EyeOffsetY = -5)
       if (type === 'DarkKnight') {
         const eyeX = cx + dir * 4 * npcScale;
         const eyeY = cy - 5 * npcScale;
         const pulse = 0.85 + Math.sin(nowMs * 0.006) * 0.15;
+        const eyeRad = 4.4 * npcScale * pulse;
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
-        const eyeGrad = ctx.createRadialGradient(eyeX, eyeY, 0.5, eyeX, eyeY, 7.5 * npcScale * pulse);
-        eyeGrad.addColorStop(0, 'rgba(255, 190, 150, 0.95)');
-        eyeGrad.addColorStop(0.35, 'rgba(255, 35, 30, 0.80)');
+        const eyeGrad = ctx.createRadialGradient(eyeX, eyeY, 0.4, eyeX, eyeY, eyeRad);
+        eyeGrad.addColorStop(0, 'rgba(255, 205, 170, 0.92)');
+        eyeGrad.addColorStop(0.38, 'rgba(255, 32, 28, 0.72)');
         eyeGrad.addColorStop(1, 'rgba(255, 20, 20, 0)');
         ctx.fillStyle = eyeGrad;
         ctx.beginPath();
-        ctx.arc(eyeX, eyeY, 7.5 * npcScale * pulse, 0, Math.PI * 2);
+        ctx.arc(eyeX, eyeY, eyeRad, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
       }
