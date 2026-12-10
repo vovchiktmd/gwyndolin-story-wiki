@@ -1670,3 +1670,125 @@ html.winter-theme .footer-ornament {
     animation: none;
   }
 }
+/* ==========================================================================
+   ANIMATED BOSS, KNIGHT & GWYNDOLIN SPRITE STAGES (v4.2)
+   ========================================================================== */
+.boss-top {
+  grid-template-columns: 214px 1fr;
+}
+
+.boss-stage {
+  height: 206px;
+}
+
+.boss-stage.stage-interactive {
+  cursor: pointer;
+}
+
+.boss-stage.stage-interactive:hover {
+  border-color: var(--gold-bright);
+  box-shadow: 0 0 22px rgba(212, 175, 90, 0.24);
+}
+
+.npc-anim-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+.stage-weapon-tag {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 7px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(8, 6, 18, 0.80);
+  border: 1px solid rgba(212, 175, 90, 0.42);
+  color: var(--gold-bright);
+  font-size: 0.71rem;
+  font-weight: 700;
+  text-align: center;
+  letter-spacing: 0.03em;
+  pointer-events: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
+  transition: opacity 0.2s, border-color 0.2s;
+}
+
+.stage-weapon-tag.tag-swap-flash {
+  border-color: #ffffff;
+  color: #ffffff;
+}
+
+/* GWYNDOLIN SPOTLIGHT: PORTRAIT + LIVE WALKING SPRITE DUO */
+.npc-spotlight {
+  grid-template-columns: 224px 1fr;
+}
+
+.npc-visual-duo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+
+.npc-walk-stage {
+  position: relative;
+  width: 108px;
+  height: 108px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  background: radial-gradient(circle at center, rgba(158, 200, 255, 0.22) 0%, rgba(10, 8, 24, 0.96) 74%);
+  border: 2px solid var(--gold);
+  outline: 1px solid rgba(158, 200, 255, 0.35);
+  outline-offset: -5px;
+  overflow: hidden;
+  cursor: pointer;
+  box-shadow: 0 0 20px rgba(158, 200, 255, 0.18);
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.npc-walk-stage:hover {
+  border-color: var(--gold-bright);
+  box-shadow: 0 0 24px rgba(242, 213, 139, 0.30);
+}
+
+.npc-walk-caption {
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  bottom: 4px;
+  font-size: 0.62rem;
+  font-weight: 700;
+  text-align: center;
+  color: var(--moon);
+  background: rgba(8, 6, 18, 0.72);
+  border-radius: 4px;
+  padding: 1px 4px;
+  pointer-events: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+html.winter-theme .stage-weapon-tag,
+html.winter-theme .npc-walk-caption {
+  background: rgba(7, 13, 30, 0.84);
+  border-color: rgba(240, 202, 112, 0.52);
+}
+
+html.winter-theme .npc-walk-stage {
+  background: radial-gradient(circle at center, rgba(155, 206, 255, 0.26) 0%, rgba(8, 14, 32, 0.96) 76%);
+  border-color: var(--gold-bright);
+}
+
+@media (max-width: 960px) {
+  .boss-top { grid-template-columns: 1fr; }
+  .npc-spotlight { grid-template-columns: 1fr; }
+  .npc-visual-duo { justify-content: center; }
+}

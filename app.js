@@ -124,40 +124,452 @@
     return `<div class="npc-crop" ${attrs} data-maxw="${maxW}" data-maxh="${maxH}"><img src="${src}" class="pixel" alt="" /></div>`;
   }
 
-  function hydrateNpcCrops() {
-    document.querySelectorAll('.npc-crop').forEach(box => {
-      const img = box.querySelector('img');
-      if (!img) return;
-      const applyCrop = () => {
-        const nw = img.naturalWidth;
-        const nh = img.naturalHeight;
-        if (!nw || !nh) return;
-        const maxW = Number(box.dataset.maxw) || 175;
-        const maxH = Number(box.dataset.maxh) || 165;
-        let fw, fh, sy;
-        if (box.dataset.frames) {
-          const frames = Number(box.dataset.frames);
-          const frame = Number(box.dataset.frame) || 0;
-          fw = nw;
-          fh = Math.floor(nh / frames);
-          sy = frame * fh;
-        } else {
-          fw = Number(box.dataset.fw) || nw;
-          fh = Number(box.dataset.fh) || nh;
-          sy = Number(box.dataset.y) || 0;
-        }
-        let scale = Math.min(maxW / fw, maxH / fh);
-        if (scale > 2.4) scale = 2.4;
-        box.style.width = `${Math.round(fw * scale)}px`;
-        box.style.height = `${Math.round(fh * scale)}px`;
-        img.style.width = `${Math.round(nw * scale)}px`;
-        img.style.height = `${Math.round(nh * scale)}px`;
-        img.style.marginTop = `${-Math.round(sy * scale)}px`;
-      };
-      if (img.complete && img.naturalWidth) applyCrop();
-      else img.addEventListener('load', applyCrop, { once: true });
-    });
+  // ==========================================================================
+  // ANIMATED NPC, BOSS & KNIGHT WEAPON SHOWCASE ENGINE (v4.2)
+  // Mirrors KnightWeaponVisuals.cs, PontiffSulyvahn.cs, AldrichBoss.cs & Gwyndolin.cs
+  // ==========================================================================
+  const spriteImgCache = new Map();
+  let activeNpcAnimRaf = null;
+  let activeNpcStages = [];
+
+  function getCachedSprite(src, fallbackSrc = null) {
+    if (!src) return null;
+    const key = fallbackSrc ? `${src}||${fallbackSrc}` : src;
+    let entry = spriteImgCache.get(key);
+    if (entry) return entry;
+
+    const img = new Image();
+    entry = { img, loaded: false, failed: false };
+    img.onload = () => {
+      entry.loaded = true;
+      entry.failed = false;
+    };
+    img.onerror = () => {
+      if (fallbackSrc && img.dataset.usedFallback !== '1') {
+        img.dataset.usedFallback = '1';
+        img.src = fallbackSrc;
+      } else {
+        entry.failed = true;
+      }
+    };
+    img.src = src;
+    spriteImgCache.set(key, entry);
+    return entry;
   }
+
+  function stopNpcStageAnimators() {
+    if (activeNpcAnimRaf) {
+      cancelAnimationFrame(activeNpcAnimRaf);
+      activeNpcAnimRaf = null;
+    }
+    activeNpcStages = [];
+  }
+
+  function getKnightWeaponList(entityId) {
+    const p = DB.meta.knightProjectiles || {};
+    const labels = T().knightWeapons || {};
+    if (entityId === 'DarkKnight') {
+      return [
+        {
+          kind: 'diagonal',
+          src: p.darkSword || 'assets/sprites/projectiles/DarkKnightSwordProj.png',
+          hiltInset: 12,
+          targetSide: 48,
+          idleAngle: (dir) => -Math.PI / 2 + 0.16 * dir,
+          label: labels.darkSword || 'Black Knight Sword'
+        },
+        {
+          kind: 'diagonal',
+          src: p.darkGreatsword || 'assets/sprites/projectiles/DarkKnightGreatswordProj.png',
+          hiltInset: 16,
+          targetSide: 68,
+          idleAngle: (dir) => -Math.PI / 2 - 0.68 * dir,
+          label: labels.darkGreatsword || 'Ultra Greatsword'
+        },
+        {
+          kind: 'diagonal',
+          src: p.darkAxe || 'assets/sprites/projectiles/DarkKnightAxeProj.png',
+          hiltInset: 16,
+          targetSide: 60,
+          idleAngle: (dir) => -Math.PI / 2 - 0.64 * dir,
+          label: labels.darkAxe || 'Black Knight Axe'
+        }
+      ];
+    }
+    return [
+      {
+        kind: 'diagonal',
+        src: p.silverSword || 'assets/sprites/projectiles/SilverKnightSwordProj.png',
+        hiltInset: 10,
+        targetSide: 44,
+        idleAngle: (dir) => -Math.PI / 2 + 0.16 * dir,
+        label: labels.silverSword || 'Straight Sword'
+      },
+      {
+        kind: 'diagonal',
+        src: p.silverAxe || 'assets/sprites/projectiles/SilverKnightAxeProj.png',
+        hiltInset: 14,
+        targetSide: 58,
+        idleAngle: (dir) => -Math.PI / 2 - 0.64 * dir,
+        label: labels.silverAxe || 'Silver Greataxe'
+      },
+      {
+        kind: 'greatbow',
+        src: p.greatbow || 'assets/sprites/projectiles/DragonslayerBowHoldProj.png',
+        bowScale: 0.62,
+        idleAngle: (dir) => (dir === 1 ? 0.22 : Math.PI - 0.22),
+        label: labels.greatbow || 'Dragonslayer Greatbow'
+      }
+    ];
+  }
+
+  function drawKnightWeaponOnCanvas(ctx, weapon, handX, handY, dir, npcScale) {
+    const entry = getCachedSprite(weapon.src);
+    if (!entry || !entry.loaded) return;
+    const tex = entry.img;
+    const texW = tex.naturalWidth;
+    const texH = tex.naturalHeight;
+    if (!texW || !texH) return;
+
+    if (weapon.kind === 'greatbow') {
+      const bowScale = (weapon.bowScale || 0.62) * npcScale;
+      const bowAngle = weapon.idleAngle(dir);
+      const flipVert = dir === -1;
+      const originX = 14;
+      const originY = 60;
+      const fwdX = Math.cos(bowAngle);
+      const fwdY = Math.sin(bowAngle);
+      const perpX = -fwdY;
+      const perpY = fwdX;
+
+      const gripForwardOffset = Math.max(8, (texW - 4) - originX);
+      const drawPosX = handX - fwdX * (gripForwardOffset * bowScale);
+      const drawPosY = handY - fwdY * (gripForwardOffset * bowScale);
+
+      // 1. Dark iron bowstring (exact geometry from KnightWeaponVisuals.DrawDragonslayerGreatbow)
+      const topX = drawPosX - fwdX * (10 * bowScale) - perpX * (54 * bowScale);
+      const topY = drawPosY - fwdY * (10 * bowScale) - perpY * (54 * bowScale);
+      const botX = drawPosX - fwdX * (10 * bowScale) + perpX * (54 * bowScale);
+      const botY = drawPosY - fwdY * (10 * bowScale) + perpY * (54 * bowScale);
+
+      ctx.save();
+      ctx.strokeStyle = 'rgba(130, 138, 156, 0.9)';
+      ctx.lineWidth = Math.max(1.5, 2 * bowScale);
+      ctx.beginPath();
+      ctx.moveTo(topX, topY);
+      ctx.lineTo(botX, botY);
+      ctx.stroke();
+      ctx.restore();
+
+      // 2. Greatbow sprite
+      ctx.save();
+      ctx.translate(drawPosX, drawPosY);
+      ctx.rotate(bowAngle);
+      ctx.scale(bowScale, bowScale);
+      if (flipVert) {
+        ctx.translate(-originX, -originY);
+        ctx.translate(0, texH);
+        ctx.scale(1, -1);
+        ctx.drawImage(tex, 0, 0);
+      } else {
+        ctx.drawImage(tex, -originX, -originY);
+      }
+      ctx.restore();
+      return;
+    }
+
+    // Diagonal melee weapon (exact math from KnightWeaponVisuals.DrawDiagonalWeapon)
+    const longest = Math.max(1, Math.max(texW, texH));
+    const baseScale = Math.max(0.35, Math.min(1.15, weapon.targetSide / longest)) * npcScale;
+    const flipSprite = dir === -1;
+    const clampedInsetX = Math.min(weapon.hiltInset, texW * 0.4);
+    const clampedInsetY = Math.min(weapon.hiltInset, texH * 0.4);
+    const originX = flipSprite ? (texW - clampedInsetX) : clampedInsetX;
+    const originY = texH - clampedInsetY;
+    const bladeAngle = weapon.idleAngle(dir);
+    const drawRotation = bladeAngle + (flipSprite ? (Math.PI - Math.PI / 4) : (Math.PI / 4));
+
+    ctx.save();
+    ctx.translate(handX, handY);
+    ctx.rotate(drawRotation);
+    ctx.scale(baseScale, baseScale);
+    if (flipSprite) {
+      ctx.translate(-originX, -originY);
+      ctx.translate(texW, 0);
+      ctx.scale(-1, 1);
+      ctx.drawImage(tex, 0, 0);
+    } else {
+      ctx.drawImage(tex, -originX, -originY);
+    }
+    ctx.restore();
+  }
+
+  function drawStageFrame(ctx, img, sx, sy, sw, sh, cx, cy, scale, flipH) {
+    const dw = sw * scale;
+    const dh = sh * scale;
+    ctx.save();
+    ctx.translate(cx, cy);
+    if (flipH) ctx.scale(-1, 1);
+    ctx.drawImage(img, sx, sy, sw, sh, -dw * 0.5, -dh * 0.5, dw, dh);
+    ctx.restore();
+  }
+
+  function renderAnimatedStage(stage, nowMs) {
+    const { canvas, ctx, type, width, height } = stage;
+    const entry = stage.spriteEntry;
+    if (!entry || !entry.loaded) return;
+
+    const img = entry.img;
+    const nw = img.naturalWidth;
+    const nh = img.naturalHeight;
+    if (!nw || !nh) return;
+
+    ctx.clearRect(0, 0, width, height);
+    ctx.imageSmoothingEnabled = false;
+
+    const dir = stage.dir || 1;
+    const flipH = dir === 1; // All base NPC/Boss sprite sheets face LEFT; flipH faces RIGHT
+
+    // Subtle ground aura ellipse
+    ctx.save();
+    const floorY = type === 'Gwyndolin' ? height - 18 : (stage.isKnight ? height - 34 : height - 14);
+    const floorGrad = ctx.createRadialGradient(width * 0.5, floorY, 4, width * 0.5, floorY, width * 0.42);
+    if (type === 'DarkKnight') {
+      floorGrad.addColorStop(0, 'rgba(235, 55, 45, 0.30)');
+      floorGrad.addColorStop(1, 'rgba(235, 55, 45, 0)');
+    } else if (type === 'AldrichBoss') {
+      floorGrad.addColorStop(0, 'rgba(155, 65, 255, 0.34)');
+      floorGrad.addColorStop(1, 'rgba(155, 65, 255, 0)');
+    } else if (type === 'SilverKnightGuard' || type === 'Gwyndolin') {
+      floorGrad.addColorStop(0, 'rgba(242, 205, 118, 0.28)');
+      floorGrad.addColorStop(1, 'rgba(242, 205, 118, 0)');
+    } else {
+      floorGrad.addColorStop(0, 'rgba(135, 195, 255, 0.26)');
+      floorGrad.addColorStop(1, 'rgba(135, 195, 255, 0)');
+    }
+    ctx.fillStyle = floorGrad;
+    ctx.beginPath();
+    ctx.ellipse(width * 0.5, floorY, width * 0.40, 9, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    if (type === 'PontiffSulyvahn') {
+      const fw = 380;
+      const fh = 266;
+      const stepY = 267;
+      const walkFrames = [0, 1, 2];
+      const frame = stage.reducedMotion ? 1 : walkFrames[Math.floor(nowMs / 170) % walkFrames.length];
+      const sy = 1 + frame * stepY;
+      // Walking frames occupy central ~250px of 380px sheet, so scale cleanly to fill stage
+      const scale = Math.min((width - 8) / 250, (height - 16) / fh);
+      const bob = stage.reducedMotion ? 0 : Math.sin(nowMs * 0.008) * 1.5;
+      drawStageFrame(ctx, img, 0, sy, fw, fh, width * 0.5, height * 0.52 + bob, scale, flipH);
+      return;
+    }
+
+    if (type === 'AldrichBoss') {
+      const fw = 600;
+      const fh = 272;
+      const stepY = 273;
+      const walkFrames = [1, 2, 3, 4];
+      const frame = stage.reducedMotion ? 1 : walkFrames[Math.floor(nowMs / 145) % walkFrames.length];
+      const sy = 1 + frame * stepY;
+      const scale = Math.min((width - 10) / fw, (height - 20) / fh) * 1.06;
+      const crawlWave = stage.reducedMotion ? 0 : Math.sin(nowMs * 0.007) * 2.0;
+      drawStageFrame(ctx, img, 0, sy, fw, fh, width * 0.5, height * 0.56 + crawlWave, scale, flipH);
+      return;
+    }
+
+    if (type === 'Gwyndolin') {
+      const frameCount = 25;
+      const fw = nw;
+      const fh = Math.floor(nh / frameCount);
+      // Frames 2..15 = 14-frame Terraria Town NPC walk cycle
+      const frame = stage.reducedMotion ? 0 : (2 + (Math.floor(nowMs / 95) % 14));
+      const sy = frame * fh;
+      const scale = Math.min((width - 14) / fw, (height - 22) / fh);
+      drawStageFrame(ctx, img, 0, sy, fw, fh, width * 0.5, height * 0.47, scale, flipH);
+      return;
+    }
+
+    if (stage.isKnight) {
+      const frameCount = 14;
+      const fw = nw;
+      const fh = Math.floor(nh / frameCount);
+      const frame = stage.reducedMotion ? 0 : (1 + (Math.floor(nowMs / (type === 'DarkKnight' ? 125 : 108)) % 12));
+      const sy = frame * fh;
+
+      // Cycle weapon every 3000ms (unless reduced motion; click always swaps!)
+      if (!stage.reducedMotion && nowMs - stage.lastSwapMs >= 3000) {
+        stage.lastSwapMs = nowMs;
+        stage.weaponIdx = (stage.weaponIdx + 1) % stage.weapons.length;
+        stage.swapFlashUntil = nowMs + 280;
+        stage.updateLabel();
+      }
+
+      const npcScale = Math.min((width - 18) / 108, (height - 32) / 96);
+      const cx = width * 0.5 + (dir === 1 ? 2 : -2);
+      const cy = height * 0.51;
+
+      // Exact KnightWeaponVisuals.GetHandScreenPosition math
+      const halfW = fw * 0.5;
+      const halfH = fh * 0.5;
+      const rawOffsetX = 9 - halfW;
+      let offsetX = (dir === 1) ? -rawOffsetX : rawOffsetX;
+      let offsetY = 37 - halfH;
+
+      if (frame >= 1 && frame <= 12) {
+        const walkPhase = ((frame - 1) / 12) * Math.PI * 2;
+        offsetY += Math.sin(walkPhase * 2) * 1.35;
+        offsetX += Math.sin(walkPhase) * 1.15 * dir;
+      }
+
+      const handX = cx + offsetX * npcScale;
+      const handY = cy + offsetY * npcScale;
+
+      const activeWeapon = stage.weapons[stage.weaponIdx];
+
+      // 1. Weapon behind body (exact game Z-order during walking!)
+      if (activeWeapon) {
+        drawKnightWeaponOnCanvas(ctx, activeWeapon, handX, handY, dir, npcScale);
+      }
+
+      // 2. Knight body on top
+      drawStageFrame(ctx, img, 0, sy, fw, fh, cx, cy, npcScale, flipH);
+
+      // 3. Dark Knight glowing crimson eye (EyeOffsetX = 4, EyeOffsetY = -5 from DarkKnight.cs)
+      if (type === 'DarkKnight') {
+        const eyeX = cx + dir * 4 * npcScale;
+        const eyeY = cy - 5 * npcScale;
+        const pulse = 0.85 + Math.sin(nowMs * 0.006) * 0.15;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const eyeGrad = ctx.createRadialGradient(eyeX, eyeY, 0.5, eyeX, eyeY, 7.5 * npcScale * pulse);
+        eyeGrad.addColorStop(0, 'rgba(255, 190, 150, 0.95)');
+        eyeGrad.addColorStop(0.35, 'rgba(255, 35, 30, 0.80)');
+        eyeGrad.addColorStop(1, 'rgba(255, 20, 20, 0)');
+        ctx.fillStyle = eyeGrad;
+        ctx.beginPath();
+        ctx.arc(eyeX, eyeY, 7.5 * npcScale * pulse, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // 4. Subtle sparkle glint when weapon swaps
+      if (nowMs < stage.swapFlashUntil) {
+        const t = 1 - (stage.swapFlashUntil - nowMs) / 280;
+        const alpha = Math.sin(t * Math.PI);
+        const rad = (10 + t * 18) * npcScale;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const g = ctx.createRadialGradient(handX, handY, 1, handX, handY, rad);
+        if (type === 'DarkKnight') {
+          g.addColorStop(0, `rgba(255, 220, 160, ${(0.85 * alpha).toFixed(3)})`);
+          g.addColorStop(0.45, `rgba(255, 65, 35, ${(0.55 * alpha).toFixed(3)})`);
+          g.addColorStop(1, 'rgba(255, 40, 20, 0)');
+        } else {
+          g.addColorStop(0, `rgba(255, 248, 220, ${(0.85 * alpha).toFixed(3)})`);
+          g.addColorStop(0.45, `rgba(145, 215, 255, ${(0.55 * alpha).toFixed(3)})`);
+          g.addColorStop(1, 'rgba(120, 195, 255, 0)');
+        }
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(handX, handY, rad, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+  }
+
+  function initNpcStageAnimators() {
+    stopNpcStageAnimators();
+    const canvases = document.querySelectorAll('canvas.npc-anim-canvas');
+    if (!canvases.length) return;
+
+    const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const now = performance.now();
+
+    canvases.forEach((canvas) => {
+      const type = canvas.dataset.npcAnim;
+      const src = canvas.dataset.src;
+      const fallbackSrc = canvas.dataset.fallback || null;
+      const width = Number(canvas.dataset.w) || canvas.clientWidth || 200;
+      const height = Number(canvas.dataset.h) || canvas.clientHeight || 195;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      canvas.width = Math.round(width * dpr);
+      canvas.height = Math.round(height * dpr);
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      const isKnight = type === 'SilverKnight' || type === 'SilverKnightGuard' || type === 'DarkKnight';
+      const weapons = isKnight ? getKnightWeaponList(type) : [];
+      weapons.forEach(w => getCachedSprite(w.src));
+
+      const startWeaponIdx = Number(canvas.dataset.startWeapon) || 0;
+      const labelEl = canvas.parentElement?.querySelector('.stage-weapon-tag') || null;
+
+      const stage = {
+        canvas,
+        ctx,
+        type,
+        width,
+        height,
+        dir: 1,
+        isKnight,
+        weapons,
+        weaponIdx: isKnight ? (startWeaponIdx % weapons.length) : 0,
+        lastSwapMs: now,
+        swapFlashUntil: 0,
+        reducedMotion,
+        spriteEntry: getCachedSprite(src, fallbackSrc),
+        updateLabel() {
+          if (!labelEl || !weapons.length) return;
+          labelEl.textContent = weapons[this.weaponIdx].label;
+          labelEl.classList.add('tag-swap-flash');
+          setTimeout(() => labelEl.classList.remove('tag-swap-flash'), 260);
+        }
+      };
+
+      if (labelEl && weapons.length) {
+        labelEl.textContent = weapons[stage.weaponIdx].label;
+      }
+
+      // Click interaction: knights switch weapon immediately; bosses & Gwyndolin flip facing direction!
+      const container = canvas.parentElement;
+      if (container) {
+        container.onclick = () => {
+          if (stage.isKnight && stage.weapons.length) {
+            stage.weaponIdx = (stage.weaponIdx + 1) % stage.weapons.length;
+            stage.lastSwapMs = performance.now();
+            stage.swapFlashUntil = stage.lastSwapMs + 280;
+            stage.updateLabel();
+          } else {
+            stage.dir = -stage.dir;
+          }
+        };
+      }
+
+      activeNpcStages.push(stage);
+    });
+
+    function frameLoop(ts) {
+      if (!activeNpcStages.length) {
+        activeNpcAnimRaf = null;
+        return;
+      }
+      if (!document.hidden) {
+        for (let i = 0; i < activeNpcStages.length; i++) {
+          renderAnimatedStage(activeNpcStages[i], ts);
+        }
+      }
+      activeNpcAnimRaf = requestAnimationFrame(frameLoop);
+    }
+
+    activeNpcAnimRaf = requestAnimationFrame(frameLoop);
+  }
+
 
   // ==========================================================================
   // RENDERERS PER TAB
@@ -317,9 +729,10 @@
         ${DB.bosses.map(b => `
           <article class="darkmoon-panel boss-card">
             <div class="boss-top">
-              <div class="boss-stage">
+              <div class="boss-stage stage-interactive" title="${esc((b.id === 'SilverKnight' || b.id === 'SilverKnightGuard' || b.id === 'DarkKnight') ? (t.stageClickWeaponHint || '') : '')}">
                 ${b.headSprite ? `<img src="${b.headSprite}" class="boss-head-badge pixel" alt="" />` : ''}
-                ${renderNpcCropHtml(b.sprite, b.crop, 180, 170)}
+                <canvas class="npc-anim-canvas" data-npc-anim="${esc(b.id)}" data-src="${esc(b.sprite)}" data-w="214" data-h="206" data-start-weapon="${b.id === 'SilverKnightGuard' ? '1' : '0'}"></canvas>
+                ${(b.id === 'SilverKnight' || b.id === 'SilverKnightGuard' || b.id === 'DarkKnight') ? `<div class="stage-weapon-tag"></div>` : ''}
               </div>
               <div>
                 <div class="boss-title-row">
@@ -514,9 +927,18 @@
       </section>
 
       <section class="darkmoon-panel npc-spotlight">
-        <div class="parlor-portrait-frame" style="width:104px;height:104px;">
-          <img src="${DB.meta.gwyndolinPortrait || DB.meta.gwyndolinHead}" alt="Gwyndolin" class="pixel"
-               onerror="if(!this.dataset.fb){this.dataset.fb='1';this.classList.add('portrait-fallback');this.src='${DB.meta.gwyndolinHead}';}" />
+        <div class="npc-visual-duo">
+          <div class="parlor-portrait-frame" style="width:108px;height:108px;margin:0;">
+            <img src="${DB.meta.gwyndolinPortrait || DB.meta.gwyndolinHead}" alt="Gwyndolin" class="pixel"
+                 onerror="if(!this.dataset.fb){this.dataset.fb='1';this.classList.add('portrait-fallback');this.src='${DB.meta.gwyndolinHead}';}" />
+          </div>
+          <div class="npc-walk-stage" title="${esc(isWinterTheme ? (t.gwynSpriteWinterTag || 'Winter Sprite') : (t.gwynSpriteTag || 'In-Game Sprite'))}">
+            <canvas class="npc-anim-canvas" data-npc-anim="Gwyndolin"
+                    data-src="${esc(isWinterTheme ? (DB.meta.gwyndolinSpriteWinter || DB.meta.gwyndolinSprite) : DB.meta.gwyndolinSprite)}"
+                    data-fallback="${esc(DB.meta.gwyndolinSprite)}"
+                    data-w="108" data-h="108"></canvas>
+            <span class="npc-walk-caption">${esc(isWinterTheme ? (t.gwynSpriteWinterTag || 'Winter Sprite') : (t.gwynSpriteTag || 'In-Game Sprite'))}</span>
+          </div>
         </div>
         <div>
           <h2 style="margin:0 0 6px;color:var(--gold-bright);">${esc(t.gwynNpcTitle)}</h2>
@@ -952,7 +1374,7 @@
       appRoot.innerHTML = renderBuffs();
     }
 
-    hydrateNpcCrops();
+    initNpcStageAnimators();
   }
 
   function trackPageView(tab) {
