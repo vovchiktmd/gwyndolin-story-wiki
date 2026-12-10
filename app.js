@@ -182,6 +182,12 @@
         </div>
       </section>
 
+      ${(isWinterTheme && t.winterEventBadge) ? `
+        <div class="boss-summon" style="margin-bottom:22px;">
+          <strong>${esc(t.winterEventBadge)}:</strong> ${esc(t.winterEventText || '')}
+        </div>
+      ` : ''}
+
       <section class="stats-grid">
         <div class="stat-card"><div class="stat-val">${DB.items.length}</div><div class="stat-lbl">${esc(t.statItems)}</div></div>
         <div class="stat-card"><div class="stat-val">${weaponCount}</div><div class="stat-lbl">${esc(t.statWeapons)}</div></div>
@@ -377,6 +383,7 @@
     if (st.defense) badges.push(`<span class="badge badge-def">${st.defense} ${esc(t.def)}</span>`);
     if (st.mana) badges.push(`<span class="badge badge-mana">${st.mana} ${esc(t.mana)}</span>`);
     if (st.healLife) badges.push(`<span class="badge badge-craft">+${st.healLife} ${esc(t.hp)}</span>`);
+    if (st.healMana) badges.push(`<span class="badge badge-mana">+${st.healMana} ${esc(t.mana)}</span>`);
     if (st.foodMinutes) badges.push(`<span class="badge badge-gold">WellFed3 • ${st.foodMinutes}${esc(t.mins)}</span>`);
     if (item.recipes && item.recipes.length) badges.push(`<span class="badge badge-craft">⚒ Craft</span>`);
     if (item.shopPrice) badges.push(`<span class="badge badge-gold">🛒 Shop</span>`);
@@ -537,14 +544,22 @@
             <tr>
               <th>${esc(t.shopItemCol)}</th>
               <th>${esc(t.shopPriceCol)}</th>
+              <th>${esc(t.shopUnlockCol || 'Unlock')}</th>
             </tr>
           </thead>
           <tbody>
             ${DB.shop.map(s => {
+              const condLabel = s.condition
+                ? (DB.conditions[lang]?.[s.condition] || DB.conditions.en?.[s.condition] || s.condition)
+                : '—';
+              const condCell = s.condition
+                ? `<span class="badge badge-gold">🔒 ${esc(condLabel)}</span>`
+                : `<span style="color:var(--text-muted);font-size:0.84rem;">—</span>`;
               if (s.vanilla) {
                 return `<tr>
                   <td class="shop-item-cell"><span>🧪 ${esc(getVanillaName(s.id))}</span></td>
                   <td>${formatCoins(s.price)}</td>
+                  <td>${condCell}</td>
                 </tr>`;
               }
               const it = itemById[s.id];
@@ -555,6 +570,7 @@
                   <span class="rare-${it.stats.rare || 'White'}">${esc(it.names[lang] || it.names.en)}</span>
                 </td>
                 <td>${formatCoins(s.price)}</td>
+                <td>${condCell}</td>
               </tr>`;
             }).join('')}
           </tbody>
@@ -771,6 +787,7 @@
     if (st.useTime) statPills.push(`<div class="boss-stat-chip">${esc(t.speed)}: <strong>${st.useTime}</strong></div>`);
     if (st.mana) statPills.push(`<div class="boss-stat-chip">${esc(t.mana)}: <strong>${st.mana}</strong></div>`);
     if (st.healLife) statPills.push(`<div class="boss-stat-chip">${esc(t.heal)}: <strong>+${st.healLife} ${esc(t.hp)}</strong></div>`);
+    if (st.healMana) statPills.push(`<div class="boss-stat-chip">${esc(t.heal)}: <strong>+${st.healMana} ${esc(t.mana)}</strong></div>`);
     if (st.foodMinutes) statPills.push(`<div class="boss-stat-chip">${esc(t.duration)}: <strong>${st.foodMinutes} ${esc(t.mins)}</strong></div>`);
     if (st.buffMinutes) statPills.push(`<div class="boss-stat-chip">${esc(t.duration)}: <strong>${st.buffMinutes} ${esc(t.mins)}</strong></div>`);
 
