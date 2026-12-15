@@ -43,6 +43,21 @@
         <button id="clearSearchBtn" class="search-clear hidden" type="button" title="Clear">✕</button>
       </div>
 
+      <div class="music-control" id="musicControl">
+        <button id="musicToggleBtn" class="music-toggle" type="button" title="Toggle Music" aria-label="Toggle Music">
+          <span class="music-icon" id="musicIcon">♫</span>
+          <span class="music-bars" aria-hidden="true"><i></i><i></i><i></i></span>
+        </button>
+        <div class="music-popover" id="musicPopover">
+          <div class="music-track-name" id="musicTrackName">Last Christmas (Lo-Fi)</div>
+          <div class="music-vol-row">
+            <span class="music-vol-icon" id="musicVolIcon" aria-hidden="true">🔈</span>
+            <input type="range" id="musicVolumeSlider" class="music-vol-slider" min="0" max="100" value="30" aria-label="Volume" />
+            <span class="music-vol-pct" id="musicVolumePct">30%</span>
+          </div>
+        </div>
+      </div>
+
       <button id="snowToggleBtn" class="snow-toggle hidden" type="button" title="Toggle Snow" aria-label="Toggle Snow">❄</button>
 
       <div class="lang-switcher" role="group" aria-label="Language">
@@ -108,6 +123,8 @@
       </div>
     </div>
   </div>
+
+  <audio id="wikiBgmAudio" loop preload="metadata"></audio>
 
   <script src="data.js"></script>
   <script src="app.js"></script>
