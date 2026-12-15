@@ -2124,7 +2124,7 @@ html.winter-theme .lightbox-nav {
   .lightbox-next { right: 8px; }
 }
 /* ==========================================================================
-   BACKGROUND MUSIC PLAYER CONTROL (TOPBAR BUTTON + VOLUME POPOVER)
+   DARKMOON MUSIC BOX — GOTHIC AUDIO MINI-PLAYER (v4.2.2)
    ========================================================================== */
 .music-control {
   position: relative;
@@ -2133,176 +2133,408 @@ html.winter-theme .lightbox-nav {
   flex-shrink: 0;
 }
 
-.music-toggle {
-  background: var(--bg-panel-2);
-  border: 1px solid var(--border-subtle);
-  color: var(--gold-bright);
+.music-pill {
+  display: inline-flex;
+  align-items: stretch;
   height: 34px;
-  min-width: 38px;
-  padding: 0 10px;
-  border-radius: 8px;
+  border-radius: 9px;
+  background: linear-gradient(180deg, rgba(28, 22, 48, 0.96) 0%, rgba(16, 12, 30, 0.98) 100%);
+  border: 1px solid var(--border-subtle);
+  box-shadow: inset 0 1px 0 rgba(255, 232, 175, 0.14), 0 3px 12px rgba(0, 0, 0, 0.4);
+  overflow: hidden;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.music-pill:hover,
+.music-control.is-open .music-pill {
+  border-color: var(--gold-bright);
+  box-shadow: 0 0 14px rgba(212, 175, 90, 0.26);
+}
+
+.music-control.is-playing .music-pill {
+  border-color: var(--gold);
+  box-shadow: 0 0 16px rgba(212, 175, 90, 0.30);
+}
+
+.music-control.is-waiting .music-pill {
+  border-color: var(--gold-bright);
+  animation: musicPillPulse 2.2s ease-in-out infinite;
+}
+
+@keyframes musicPillPulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(242, 213, 139, 0.42); }
+  50%      { box-shadow: 0 0 0 5px rgba(242, 213, 139, 0); }
+}
+
+.music-pill-play,
+.music-pill-expand {
+  background: transparent;
+  border: none;
+  color: var(--gold-bright);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  font-size: 1rem;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: background 0.18s, color 0.18s;
 }
 
-.music-toggle:hover {
-  border-color: var(--gold-bright);
-  color: #ffffff;
-  background: rgba(212, 175, 90, 0.16);
+.music-pill-play {
+  padding: 0 10px;
+  gap: 7px;
+  min-width: 36px;
 }
 
-.music-toggle.is-playing {
-  border-color: var(--gold);
-  background: rgba(212, 175, 90, 0.16);
-  box-shadow: 0 0 12px rgba(212, 175, 90, 0.24);
-}
-
-.music-toggle.is-muted {
-  opacity: 0.55;
+.music-pill-expand {
+  padding: 0 8px;
+  border-left: 1px solid rgba(212, 175, 90, 0.22);
   color: var(--text-muted);
 }
 
-.music-toggle.is-waiting {
-  border-color: var(--gold-bright);
-  animation: musicPulse 2.1s ease-in-out infinite;
+.music-pill-play:hover,
+.music-pill-expand:hover {
+  background: rgba(212, 175, 90, 0.14);
+  color: #ffffff;
 }
 
-@keyframes musicPulse {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(242, 213, 139, 0.42); }
-  50%      { box-shadow: 0 0 0 6px rgba(242, 213, 139, 0); }
+.music-pill-expand svg {
+  transition: transform 0.22s ease;
 }
 
-.music-bars {
+.music-control.is-open .music-pill-expand {
+  background: rgba(212, 175, 90, 0.18);
+  color: var(--gold-bright);
+}
+
+.music-control.is-open .music-pill-expand svg {
+  transform: rotate(180deg);
+}
+
+.music-svg-slot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+/* Delicate 4-bar equalizer inside topbar pill */
+.music-eq {
   display: none;
   align-items: flex-end;
   gap: 2px;
-  height: 12px;
+  height: 13px;
 }
 
-.music-toggle.is-playing .music-bars {
+.music-control.is-playing .music-eq {
   display: inline-flex;
 }
 
-.music-bars i {
+.music-eq i {
   display: block;
   width: 2.5px;
-  background: var(--gold-bright);
   border-radius: 2px;
-  height: 5px;
-  animation: musicEq 0.9s ease-in-out infinite;
+  background: linear-gradient(180deg, #fff1c2 0%, var(--gold) 100%);
+  animation: musicEqBar 0.95s ease-in-out infinite;
 }
 
-.music-bars i:nth-child(2) {
-  height: 11px;
-  animation-delay: 0.22s;
+.music-eq i:nth-child(1) { height: 6px;  animation-delay: 0.00s; }
+.music-eq i:nth-child(2) { height: 12px; animation-delay: 0.20s; }
+.music-eq i:nth-child(3) { height: 8px;  animation-delay: 0.42s; }
+.music-eq i:nth-child(4) { height: 11px; animation-delay: 0.14s; }
+
+@keyframes musicEqBar {
+  0%, 100% { transform: scaleY(0.32); opacity: 0.72; }
+  50%      { transform: scaleY(1.00); opacity: 1.00; }
 }
 
-.music-bars i:nth-child(3) {
-  height: 7px;
-  animation-delay: 0.44s;
-}
-
-@keyframes musicEq {
-  0%, 100% { transform: scaleY(0.38); }
-  50%      { transform: scaleY(1); }
-}
-
-.music-popover {
+/* EXPANDABLE DARKMOON MUSIC BOX PANEL */
+.music-panel {
   position: absolute;
-  top: calc(100% + 8px);
+  top: calc(100% + 10px);
   right: 0;
-  width: 224px;
-  padding: 11px 13px;
-  border-radius: 10px;
-  background: rgba(15, 11, 28, 0.96);
-  border: 1px solid var(--border-strong);
-  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.72);
+  width: 306px;
+  padding: 16px 17px 15px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, rgba(22, 16, 40, 0.97) 0%, rgba(11, 8, 22, 0.98) 100%);
+  backdrop-filter: blur(14px);
+  border: 1.5px solid var(--gold);
+  outline: 1px solid rgba(212, 175, 90, 0.26);
+  outline-offset: -5px;
+  box-shadow:
+    0 20px 54px rgba(0, 0, 0, 0.82),
+    0 0 28px rgba(212, 175, 90, 0.14);
   opacity: 0;
   visibility: hidden;
-  transform: translateY(-4px);
-  transition: opacity 0.18s ease, transform 0.18s ease, visibility 0.18s;
-  z-index: 250;
+  pointer-events: none;
+  transform: translateY(-6px) scale(0.98);
+  transition: opacity 0.2s ease, transform 0.2s ease, visibility 0.2s;
+  z-index: 300;
 }
 
-/* Invisible hover bridge so cursor never loses hover moving to popover */
-.music-popover::before {
-  content: "";
-  position: absolute;
-  top: -10px;
-  left: 0;
-  right: 0;
-  height: 10px;
-}
-
-.music-control:hover .music-popover,
-.music-control:focus-within .music-popover {
+.music-control.is-open .music-panel {
   opacity: 1;
   visibility: visible;
-  transform: translateY(0);
+  pointer-events: auto;
+  transform: translateY(0) scale(1);
+}
+
+.music-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  margin-bottom: 13px;
+}
+
+.music-disc {
+  position: relative;
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  padding: 3px;
+  background: radial-gradient(circle, rgba(242, 213, 139, 0.28) 0%, rgba(14, 10, 26, 0.96) 74%);
+  border: 1.5px solid var(--gold-bright);
+  box-shadow: 0 0 18px rgba(212, 175, 90, 0.28);
+  overflow: hidden;
+}
+
+.music-disc img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+  display: block;
+}
+
+.music-disc-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 1px dashed rgba(255, 232, 172, 0.45);
+  pointer-events: none;
+}
+
+.music-control.is-playing .music-disc {
+  animation: musicDiscSpin 16s linear infinite;
+  box-shadow: 0 0 22px rgba(242, 213, 139, 0.45);
+}
+
+@keyframes musicDiscSpin {
+  from { transform: rotate(0deg); }
+  to   { transform: rotate(360deg); }
+}
+
+.music-meta {
+  min-width: 0;
+  flex: 1;
+}
+
+.music-eyebrow {
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--moon);
+  text-transform: uppercase;
+  line-height: 1.2;
+  margin-bottom: 3px;
 }
 
 .music-track-name {
   font-family: 'Cinzel', 'Georgia', serif;
-  font-size: 0.78rem;
+  font-size: 0.94rem;
   font-weight: 700;
   color: var(--gold-bright);
-  margin-bottom: 8px;
+  line-height: 1.25;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.music-vol-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.music-status {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.music-vol-icon {
-  font-size: 0.88rem;
-  line-height: 1;
+.music-status.status-error {
+  color: #ff8c96;
+}
+
+/* PROGRESS / SEEK BAR */
+.music-progress-wrap {
+  margin-bottom: 12px;
+}
+
+.music-time-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  margin-top: 5px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* CUSTOM DARKMOON GOLD RANGE SLIDERS (ZERO UGLY DEFAULT BROWSER BAR) */
+.dm-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  outline: none;
+  cursor: pointer;
+  background: linear-gradient(
+    90deg,
+    var(--gold-bright) 0%,
+    var(--gold) var(--fill, 0%),
+    rgba(255, 255, 255, 0.13) var(--fill, 0%),
+    rgba(255, 255, 255, 0.13) 100%
+  );
+  transition: height 0.15s ease;
+}
+
+.dm-slider:hover {
+  height: 6px;
+}
+
+.dm-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #fff7d6 0%, #e4bd63 60%, #9b7224 100%);
+  border: 1.5px solid #161026;
+  box-shadow: 0 0 0 1px rgba(242, 213, 139, 0.8), 0 2px 8px rgba(0, 0, 0, 0.65);
+  cursor: pointer;
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+
+.dm-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.16);
+  box-shadow: 0 0 0 2px rgba(255, 229, 152, 0.95), 0 0 12px rgba(242, 213, 139, 0.55);
+}
+
+.dm-slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #fff7d6 0%, #e4bd63 60%, #9b7224 100%);
+  border: 1.5px solid #161026;
+  box-shadow: 0 0 0 1px rgba(242, 213, 139, 0.8), 0 2px 8px rgba(0, 0, 0, 0.65);
+  cursor: pointer;
+}
+
+.dm-slider::-moz-range-track {
+  background: transparent;
+  height: 5px;
+}
+
+/* CONTROLS & VOLUME ROW */
+.music-controls-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(212, 175, 90, 0.18);
+}
+
+.music-circle-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  border: 1.5px solid var(--gold-bright);
+  background: linear-gradient(180deg, #ecd086 0%, #b58732 100%);
+  color: #140d1a;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 3px 14px rgba(212, 175, 90, 0.35);
+  transition: transform 0.15s, box-shadow 0.18s;
+}
+
+.music-circle-btn:hover {
+  transform: scale(1.06);
+  box-shadow: 0 4px 18px rgba(242, 213, 139, 0.55);
+}
+
+.music-mute-btn {
+  background: transparent;
+  border: none;
+  color: var(--moon);
+  padding: 4px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: color 0.15s, background 0.15s;
+}
+
+.music-mute-btn:hover {
+  color: var(--gold-bright);
+  background: rgba(212, 175, 90, 0.12);
 }
 
 .music-vol-slider {
   flex: 1;
-  accent-color: var(--gold-bright);
-  cursor: pointer;
-  height: 4px;
 }
 
 .music-vol-pct {
-  font-size: 0.74rem;
-  color: var(--moon);
-  min-width: 30px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--gold-bright);
+  min-width: 34px;
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
 
-html.winter-theme .music-popover {
-  background: rgba(10, 18, 40, 0.96);
-  border-color: rgba(240, 202, 112, 0.72);
+/* WINTER THEME REFINEMENT FOR MUSIC BOX */
+html.winter-theme .music-pill {
+  background: linear-gradient(180deg, rgba(20, 35, 72, 0.96) 0%, rgba(11, 20, 44, 0.98) 100%);
+  border-color: rgba(235, 196, 106, 0.38);
 }
 
-html.winter-theme .music-toggle.is-playing {
-  background: rgba(214, 55, 70, 0.22);
+html.winter-theme .music-control.is-playing .music-pill {
   border-color: var(--gold-bright);
-  box-shadow: 0 0 12px rgba(255, 225, 148, 0.24);
+  box-shadow: 0 0 16px rgba(214, 55, 70, 0.32), 0 0 10px rgba(255, 225, 148, 0.24);
+}
+
+html.winter-theme .music-panel {
+  background: linear-gradient(180deg, rgba(16, 29, 62, 0.97) 0%, rgba(9, 16, 36, 0.98) 100%);
+  border-color: var(--gold-bright);
+  outline-color: rgba(184, 220, 255, 0.26);
+  box-shadow:
+    0 20px 56px rgba(2, 6, 18, 0.85),
+    0 0 26px rgba(184, 220, 255, 0.14);
+}
+
+html.winter-theme .music-circle-btn {
+  background: linear-gradient(180deg, #e04654 0%, #a81e2c 100%);
+  color: #fff8e8;
+  border-color: rgba(255, 225, 148, 0.8);
+  box-shadow: 0 3px 16px rgba(214, 55, 70, 0.45);
 }
 
 @media (max-width: 560px) {
-  .music-popover {
-    right: -40px;
+  .music-panel {
+    position: fixed;
+    top: 66px;
+    right: 12px;
+    left: 12px;
+    width: auto;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .music-toggle.is-waiting,
-  .music-bars i {
+  .music-control.is-waiting .music-pill,
+  .music-eq i,
+  .music-control.is-playing .music-disc {
     animation: none;
   }
 }

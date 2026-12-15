@@ -2264,7 +2264,7 @@
   }
 
   // ==========================================================================
-  // BACKGROUND MUSIC PLAYER (LastChristmasLofi + Seasonal Fallback + Soft Fade)
+  // DARKMOON MUSIC BOX ENGINE (MP3-First, Live Seek/Volume, Autoplay Unlock)
   // ==========================================================================
   const MUSIC_PREF_KEY = 'gwyndolin_wiki_music';
   const MUSIC_VOL_KEY = 'gwyndolin_wiki_music_vol';
@@ -2274,61 +2274,109 @@
     const audio = document.getElementById('wikiBgmAudio');
     const control = document.getElementById('musicControl');
     const toggleBtn = document.getElementById('musicToggleBtn');
-    const iconEl = document.getElementById('musicIcon');
+    const drawerBtn = document.getElementById('musicDrawerBtn');
+    const panel = document.getElementById('musicPanel');
+    const topIcon = document.getElementById('musicTopIcon');
+    const panelPlayBtn = document.getElementById('musicPanelPlayBtn');
+    const muteBtn = document.getElementById('musicMuteBtn');
+    const eyebrowEl = document.getElementById('musicEyebrow');
     const trackNameEl = document.getElementById('musicTrackName');
+    const statusEl = document.getElementById('musicStatus');
+    const seekSlider = document.getElementById('musicSeekSlider');
+    const timeCurEl = document.getElementById('musicTimeCur');
+    const timeDurEl = document.getElementById('musicTimeDur');
     const volSlider = document.getElementById('musicVolumeSlider');
-    const volPct = document.getElementById('musicVolumePct');
-    const volIcon = document.getElementById('musicVolIcon');
-    if (!audio || !toggleBtn) return;
+    const volPctEl = document.getElementById('musicVolumePct');
+    if (!audio || !control || !toggleBtn) return;
+
+    const SVG_PLAY = '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M8 5.14v14l11-7-11-7z"/></svg>';
+    const SVG_PAUSE = '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>';
+    const SVG_VOL_OFF = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>';
+    const SVG_VOL_LOW = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>';
+    const SVG_VOL_HIGH = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>';
 
     const cfg = DB.meta.music || {
       defaultVolume: 0.30,
       winter: {
         title: 'Last Christmas (Lo-Fi)',
-        ogg: 'assets/audio/LastChristmasLofi.ogg',
-        mp3: 'assets/audio/LastChristmasLofi.mp3'
+        sources: ['assets/audio/LastChristmasLofi.mp3', 'assets/audio/LastChristmasLofi.ogg']
       },
       regular: {
         title: 'Darkmoon Deity',
-        ogg: 'assets/audio/GwyndolinTheme.ogg',
-        mp3: 'assets/audio/GwyndolinTheme.mp3'
+        sources: ['assets/audio/GwyndolinTheme.mp3', 'assets/audio/GwyndolinTheme.ogg']
       }
     };
 
-    const canPlayOgg = Boolean(audio.canPlayType && audio.canPlayType('audio/ogg; codecs="vorbis"'));
-    const buildTrackCandidates = (track) => {
+    const collectTrackSources = (track) => {
       if (!track) return [];
-      const urls = canPlayOgg ? [track.ogg, track.mp3] : [track.mp3, track.ogg];
-      return urls.filter(Boolean).map(url => ({ url, title: track.title || 'Anor Londo OST' }));
+      const list = Array.isArray(track.sources)
+        ? track.sources
+        : [track.mp3, track.ogg].filter(Boolean);
+      return list.map(url => ({ url, title: track.title || 'Anor Londo OST' }));
     };
 
-    // Winter (Dec-Feb): LastChristmasLofi first.
-    // Non-winter (Mar-Nov): optional GwyndolinTheme first, seamlessly falling back to LastChristmasLofi!
+    // Always prefer MP3 first (100% browser compatibility including Safari/iOS/Chrome/Edge/Firefox)
     const candidates = isWinterTheme
-      ? [...buildTrackCandidates(cfg.winter), ...buildTrackCandidates(cfg.regular)]
-      : [...buildTrackCandidates(cfg.regular), ...buildTrackCandidates(cfg.winter)];
-
-    if (!candidates.length) {
-      control?.classList.add('hidden');
-      return;
-    }
+      ? [...collectTrackSources(cfg.winter), ...collectTrackSources(cfg.regular)]
+      : [...collectTrackSources(cfg.regular), ...collectTrackSources(cfg.winter)];
 
     let candIdx = 0;
-    let audioUnavailable = false;
+    let audioFailed = false;
     let waitingForGesture = false;
+    let wantPlay = false;
+    let isSeeking = false;
     let fadeTimer = null;
+    let lastNonZeroVolume = 0.30;
 
     let savedVol = parseFloat(localStorage.getItem(MUSIC_VOL_KEY));
     if (Number.isNaN(savedVol)) savedVol = cfg.defaultVolume ?? 0.30;
     let targetVolume = Math.max(0, Math.min(1, savedVol));
+    if (targetVolume > 0.02) lastNonZeroVolume = targetVolume;
 
     let userPref = localStorage.getItem(MUSIC_PREF_KEY); // null | 'on' | 'off'
 
-    function syncVolumeWidgets() {
-      const pct = Math.round(targetVolume * 100);
-      if (volSlider) volSlider.value = String(pct);
-      if (volPct) volPct.textContent = `${pct}%`;
-      if (volIcon) volIcon.textContent = pct === 0 ? '🔇' : (pct < 45 ? '🔈' : '🔊');
+    function fmtTime(sec) {
+      if (!Number.isFinite(sec) || sec < 0) return '0:00';
+      const total = Math.floor(sec);
+      const m = Math.floor(total / 60);
+      const s = total % 60;
+      return `${m}:${s < 10 ? '0' : ''}${s}`;
+    }
+
+    function setSliderFill(slider, pct) {
+      if (!slider) return;
+      const clamped = Math.max(0, Math.min(100, pct));
+      slider.style.setProperty('--fill', `${clamped.toFixed(1)}%`);
+    }
+
+    function syncVolumeUI() {
+      const effectiveVol = audio.muted ? 0 : targetVolume;
+      const pct = Math.round(effectiveVol * 100);
+      if (volSlider) {
+        volSlider.value = String(pct);
+        setSliderFill(volSlider, pct);
+      }
+      if (volPctEl) volPctEl.textContent = `${pct}%`;
+      if (muteBtn) {
+        muteBtn.innerHTML = pct === 0 ? SVG_VOL_OFF : (pct < 50 ? SVG_VOL_LOW : SVG_VOL_HIGH);
+      }
+    }
+
+    function syncSeekUI() {
+      const dur = audio.duration;
+      const cur = audio.currentTime || 0;
+      if (timeCurEl) timeCurEl.textContent = fmtTime(cur);
+      if (timeDurEl) timeDurEl.textContent = Number.isFinite(dur) ? fmtTime(dur) : '0:00';
+      if (seekSlider && !isSeeking) {
+        if (Number.isFinite(dur) && dur > 0) {
+          const ratio = Math.max(0, Math.min(1, cur / dur));
+          seekSlider.value = String(Math.round(ratio * 1000));
+          setSliderFill(seekSlider, ratio * 100);
+        } else {
+          seekSlider.value = '0';
+          setSliderFill(seekSlider, 0);
+        }
+      }
     }
 
     function clearFade() {
@@ -2338,19 +2386,24 @@
       }
     }
 
+    function applyVolumeImmediate(v) {
+      const clamped = Math.max(0, Math.min(1, v));
+      try { audio.volume = clamped; } catch (_) {}
+    }
+
     function fadeVolumeTo(goal, durationMs, onDone) {
       clearFade();
-      const startVol = audio.volume;
-      const steps = 12;
+      const startVol = Number.isFinite(audio.volume) ? audio.volume : 0;
+      const steps = 10;
       let step = 0;
       const stepMs = Math.max(16, Math.round(durationMs / steps));
       fadeTimer = setInterval(() => {
         step++;
         const k = step / steps;
-        audio.volume = Math.max(0, Math.min(1, startVol + (goal - startVol) * k));
+        applyVolumeImmediate(startVol + (goal - startVol) * k);
         if (step >= steps) {
           clearFade();
-          audio.volume = Math.max(0, Math.min(1, goal));
+          applyVolumeImmediate(goal);
           if (onDone) onDone();
         }
       }, stepMs);
@@ -2359,51 +2412,110 @@
     updateMusicButtonUI = function () {
       const t = T();
       const isPlaying = !audio.paused && !audio.ended;
-      toggleBtn.classList.toggle('is-playing', isPlaying);
-      toggleBtn.classList.toggle('is-muted', !isPlaying && !waitingForGesture);
-      toggleBtn.classList.toggle('is-waiting', !isPlaying && waitingForGesture);
 
-      if (iconEl) iconEl.textContent = isPlaying ? '♫' : (waitingForGesture ? '♫' : '🔇');
+      control.classList.toggle('is-playing', isPlaying);
+      control.classList.toggle('is-waiting', !isPlaying && waitingForGesture && !audioFailed);
 
-      let label = t.musicPlayTitle || 'Play background music';
-      if (isPlaying) label = t.musicPauseTitle || 'Pause background music';
-      else if (waitingForGesture) label = t.musicWaitingTitle || 'Click anywhere or here to start music';
+      const iconSvg = isPlaying ? SVG_PAUSE : SVG_PLAY;
+      if (topIcon) topIcon.innerHTML = iconSvg;
+      if (panelPlayBtn) panelPlayBtn.innerHTML = iconSvg;
 
-      toggleBtn.title = label;
-      toggleBtn.setAttribute('aria-label', label);
+      const playLabel = isPlaying
+        ? (t.musicPauseTitle || 'Pause background music')
+        : (t.musicPlayTitle || 'Play background music');
+
+      toggleBtn.title = playLabel;
+      toggleBtn.setAttribute('aria-label', playLabel);
+      if (panelPlayBtn) {
+        panelPlayBtn.title = playLabel;
+        panelPlayBtn.setAttribute('aria-label', playLabel);
+      }
+      if (drawerBtn) {
+        const dTitle = t.musicDrawerTitle || 'Open music player controls';
+        drawerBtn.title = dTitle;
+        drawerBtn.setAttribute('aria-label', dTitle);
+      }
+      if (muteBtn) {
+        const mTitle = t.musicMuteTitle || 'Mute / Unmute';
+        muteBtn.title = mTitle;
+        muteBtn.setAttribute('aria-label', mTitle);
+      }
       if (volSlider && t.musicVolumeLabel) {
         volSlider.setAttribute('aria-label', t.musicVolumeLabel);
       }
+      if (eyebrowEl) {
+        eyebrowEl.textContent = isWinterTheme
+          ? (t.musicEyebrowWinter || 'WINTER EVENT OST')
+          : (t.musicEyebrow || 'ANOR LONDO MUSIC BOX');
+      }
       if (trackNameEl && candidates[candIdx]) {
-        trackNameEl.textContent = `♪ ${candidates[candIdx].title}`;
+        trackNameEl.textContent = candidates[candIdx].title;
+      }
+      if (statusEl) {
+        statusEl.classList.toggle('status-error', audioFailed);
+        if (audioFailed) {
+          statusEl.textContent = t.musicStatusError || 'Track not found in assets/audio/';
+        } else if (isPlaying) {
+          statusEl.textContent = t.musicStatusPlaying || 'Now Playing';
+        } else if (waitingForGesture) {
+          statusEl.textContent = t.musicStatusWaiting || 'Click anywhere to start';
+        } else {
+          statusEl.textContent = t.musicStatusPaused || 'Paused';
+        }
       }
     };
+
+    function setPanelOpen(open) {
+      control.classList.toggle('is-open', open);
+      if (drawerBtn) drawerBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
 
     function loadCandidate(idx) {
       candIdx = idx;
       if (candIdx >= candidates.length) {
-        audioUnavailable = true;
+        audioFailed = true;
         waitingForGesture = false;
-        control?.classList.add('hidden');
+        wantPlay = false;
+        removeUnlockListeners();
+        updateMusicButtonUI();
         return false;
       }
+      audioFailed = false;
       audio.src = candidates[candIdx].url;
-      if (trackNameEl) trackNameEl.textContent = `♪ ${candidates[candIdx].title}`;
+      audio.load();
+      if (trackNameEl) trackNameEl.textContent = candidates[candIdx].title;
       return true;
     }
 
-    async function tryStartPlayback(fromUserGesture = false) {
-      if (audioUnavailable) return;
+    async function startPlayback(fromUserGesture = false) {
+      if (audioFailed) {
+        // Allow retry from first candidate on manual click
+        if (fromUserGesture) {
+          loadCandidate(0);
+        } else {
+          return;
+        }
+      }
+      wantPlay = true;
       clearFade();
-      audio.volume = 0;
+      audio.muted = false;
+      if (targetVolume <= 0) {
+        targetVolume = lastNonZeroVolume || cfg.defaultVolume || 0.30;
+        localStorage.setItem(MUSIC_VOL_KEY, String(targetVolume));
+        syncVolumeUI();
+      }
+
+      applyVolumeImmediate(fromUserGesture ? targetVolume * 0.25 : 0);
       try {
         await audio.play();
         waitingForGesture = false;
         removeUnlockListeners();
-        fadeVolumeTo(targetVolume, 450);
+        fadeVolumeTo(targetVolume, 380);
         updateMusicButtonUI();
-      } catch (_) {
-        if (!fromUserGesture && userPref !== 'off') {
+      } catch (err) {
+        // Distinguish autoplay block (NotAllowedError) from missing/corrupt source
+        const name = err && err.name ? err.name : '';
+        if (name === 'NotAllowedError' || (!fromUserGesture && userPref !== 'off')) {
           waitingForGesture = true;
           attachUnlockListeners();
         }
@@ -2412,27 +2524,40 @@
     }
 
     function pausePlayback() {
+      wantPlay = false;
       waitingForGesture = false;
       removeUnlockListeners();
       if (audio.paused) {
         updateMusicButtonUI();
         return;
       }
-      fadeVolumeTo(0, 220, () => {
+      fadeVolumeTo(0, 200, () => {
         audio.pause();
+        applyVolumeImmediate(targetVolume);
         updateMusicButtonUI();
       });
     }
 
+    function togglePlayPause() {
+      if (audio.paused) {
+        userPref = 'on';
+        localStorage.setItem(MUSIC_PREF_KEY, 'on');
+        startPlayback(true);
+      } else {
+        userPref = 'off';
+        localStorage.setItem(MUSIC_PREF_KEY, 'off');
+        pausePlayback();
+      }
+    }
+
     function onFirstUserGesture(e) {
-      // If user clicked directly on the music toggle button itself, let the click handler handle it
-      if (e.target && e.target.closest && e.target.closest('#musicToggleBtn')) return;
-      if (userPref === 'off' || audioUnavailable) {
+      if (e.target && e.target.closest && e.target.closest('#musicControl')) return;
+      if (userPref === 'off' || audioFailed) {
         removeUnlockListeners();
         return;
       }
       if (audio.paused) {
-        tryStartPlayback(true);
+        startPlayback(true);
       } else {
         removeUnlockListeners();
       }
@@ -2453,55 +2578,123 @@
       document.removeEventListener('keydown', onFirstUserGesture, true);
     }
 
+    // Native audio events keep UI 100% synced at all times
+    audio.addEventListener('play', updateMusicButtonUI);
+    audio.addEventListener('playing', updateMusicButtonUI);
+    audio.addEventListener('pause', updateMusicButtonUI);
+    audio.addEventListener('loadedmetadata', syncSeekUI);
+    audio.addEventListener('durationchange', syncSeekUI);
+    audio.addEventListener('timeupdate', syncSeekUI);
+
     audio.addEventListener('error', () => {
       if (candIdx + 1 < candidates.length) {
         loadCandidate(candIdx + 1);
-        if (userPref !== 'off' && !waitingForGesture) {
-          tryStartPlayback(false);
+        if (wantPlay) {
+          startPlayback(true);
         }
       } else {
-        audioUnavailable = true;
+        audioFailed = true;
         waitingForGesture = false;
+        wantPlay = false;
         removeUnlockListeners();
-        control?.classList.add('hidden');
+        updateMusicButtonUI();
       }
     });
 
-    toggleBtn.addEventListener('click', () => {
-      if (audioUnavailable) return;
-      if (audio.paused) {
-        userPref = 'on';
-        localStorage.setItem(MUSIC_PREF_KEY, 'on');
+    toggleBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      togglePlayPause();
+    });
+
+    panelPlayBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      togglePlayPause();
+    });
+
+    drawerBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      setPanelOpen(!control.classList.contains('is-open'));
+    });
+
+    muteBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      clearFade();
+      if (audio.muted || targetVolume === 0) {
+        audio.muted = false;
         if (targetVolume === 0) {
-          targetVolume = cfg.defaultVolume ?? 0.30;
+          targetVolume = lastNonZeroVolume || cfg.defaultVolume || 0.30;
           localStorage.setItem(MUSIC_VOL_KEY, String(targetVolume));
-          syncVolumeWidgets();
         }
-        tryStartPlayback(true);
+        applyVolumeImmediate(targetVolume);
       } else {
-        userPref = 'off';
-        localStorage.setItem(MUSIC_PREF_KEY, 'off');
-        pausePlayback();
+        audio.muted = true;
       }
+      syncVolumeUI();
     });
 
-    if (volSlider) {
-      volSlider.addEventListener('input', (e) => {
-        const val = Math.max(0, Math.min(100, Number(e.target.value) || 0));
-        targetVolume = val / 100;
-        localStorage.setItem(MUSIC_VOL_KEY, String(targetVolume));
-        clearFade();
-        audio.volume = targetVolume;
-        syncVolumeWidgets();
-      });
+    function handleVolumeInput() {
+      const val = Math.max(0, Math.min(100, Number(volSlider.value) || 0));
+      targetVolume = val / 100;
+      if (targetVolume > 0.01) {
+        lastNonZeroVolume = targetVolume;
+        audio.muted = false;
+      }
+      localStorage.setItem(MUSIC_VOL_KEY, String(targetVolume));
+      clearFade();
+      applyVolumeImmediate(targetVolume);
+      syncVolumeUI();
     }
 
-    syncVolumeWidgets();
+    if (volSlider) {
+      volSlider.addEventListener('input', handleVolumeInput);
+      volSlider.addEventListener('change', handleVolumeInput);
+    }
+
+    if (seekSlider) {
+      const startSeek = () => { isSeeking = true; };
+      const moveSeek = () => {
+        const ratio = Math.max(0, Math.min(1, (Number(seekSlider.value) || 0) / 1000));
+        setSliderFill(seekSlider, ratio * 100);
+        if (Number.isFinite(audio.duration) && audio.duration > 0 && timeCurEl) {
+          timeCurEl.textContent = fmtTime(ratio * audio.duration);
+        }
+      };
+      const commitSeek = () => {
+        const ratio = Math.max(0, Math.min(1, (Number(seekSlider.value) || 0) / 1000));
+        if (Number.isFinite(audio.duration) && audio.duration > 0) {
+          audio.currentTime = ratio * audio.duration;
+        }
+        isSeeking = false;
+        syncSeekUI();
+      };
+      seekSlider.addEventListener('pointerdown', startSeek);
+      seekSlider.addEventListener('input', moveSeek);
+      seekSlider.addEventListener('change', commitSeek);
+      seekSlider.addEventListener('pointerup', commitSeek);
+    }
+
+    // Close panel when clicking outside or pressing Escape
+    document.addEventListener('click', (e) => {
+      if (control.classList.contains('is-open') && !control.contains(e.target)) {
+        setPanelOpen(false);
+      }
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && control.classList.contains('is-open')) {
+        setPanelOpen(false);
+      }
+    });
+
+    // Prevent clicks inside the panel from closing it
+    panel?.addEventListener('click', (e) => e.stopPropagation());
+
+    syncVolumeUI();
+    syncSeekUI();
     loadCandidate(0);
     updateMusicButtonUI();
 
     if (userPref !== 'off') {
-      tryStartPlayback(false);
+      startPlayback(false);
     }
   }
 
