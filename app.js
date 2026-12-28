@@ -48,6 +48,8 @@
   let activeItemCat = 'all';
   let activeWeaponSub = 'All';
   let activeLoreKey = 'LastKnightLetter';
+  let activeAnorNpc = 'gwyndolin'; // 'gwyndolin' | 'merchant'
+  let activeMerchantTab = 'weapons'; // 'weapons' | 'magic' | 'consumables'
   let searchQuery = '';
   let allSpoilersOpen = false;
   const openSpoilers = new Set();
@@ -362,6 +364,14 @@
         },
         {
           kind: 'diagonal',
+          src: p.darkGlaive || 'assets/sprites/projectiles/DarkKnightGlaiveProj.png',
+          hiltInset: 16,
+          targetSide: 62,
+          idleAngle: (dir) => -Math.PI / 2 - 0.56 * dir,
+          label: labels.darkGlaive || 'Black Knight Glaive'
+        },
+        {
+          kind: 'diagonal',
           src: p.darkGreatsword || 'assets/sprites/projectiles/DarkKnightGreatswordProj.png',
           hiltInset: 16,
           targetSide: 68,
@@ -595,6 +605,45 @@
       return;
     }
 
+    if (type === 'UndeadMerchant') {
+      const frameCount = 20;
+      const fw = nw;
+      const fh = Math.floor(nh / frameCount);
+      const walkCycle = [4, 2, 5, 8, 10, 11, 9, 7];
+      // Toggle pose automatically every 4.5s (unless user pinned pose by clicking)
+      const sitting = stage.merchantPose === 'sit'
+        ? true
+        : (stage.merchantPose === 'walk' ? false : (Math.floor(nowMs / 4500) % 2 === 1));
+
+      let frame;
+      if (stage.reducedMotion || sitting) {
+        // Cross-legged sitting pose (frames 16-17 with blink!)
+        frame = (Math.floor(nowMs / 120) % 24 === 23) ? 17 : 16;
+      } else {
+        frame = walkCycle[Math.floor(nowMs / 115) % walkCycle.length];
+      }
+      const sy = frame * fh;
+
+      const bounds = getWalkBounds(
+        img,
+        `UndeadMerchant:${img.src}`,
+        [0, 2, 5, 8, 10, 16],
+        (f) => ({ sx: 0, sy: f * fh, sw: fw, sh: fh }),
+        { contentW: 36, contentH: 42, centerX: 25, bottomY: 53, perFrameBottom: {} }
+      );
+
+      const floorY = height - 24;
+      drawPedestal(ctx, width * 0.5, floorY, 34, 6, 'dark');
+
+      const scale = Math.min((width - 18) / bounds.contentW, (floorY - 10) / bounds.contentH);
+      const frameBot = bounds.perFrameBottom[frame] || bounds.bottomY;
+      const cx = width * 0.5 + (flipH ? 1 : -1) * (bounds.centerX - fw * 0.5) * scale;
+      const cy = (floorY + 1) - (frameBot - fh * 0.5) * scale;
+
+      drawStageFrame(ctx, img, 0, sy, fw, fh, cx, cy, scale, flipH);
+      return;
+    }
+
     if (stage.isKnight) {
       const frameCount = 14;
       const fw = nw;
@@ -763,6 +812,8 @@
             stage.lastSwapMs = performance.now();
             stage.swapFlashUntil = stage.lastSwapMs + 280;
             stage.updateLabel();
+          } else if (stage.type === 'UndeadMerchant') {
+            stage.merchantPose = stage.merchantPose === 'sit' ? 'walk' : 'sit';
           } else {
             stage.dir = -stage.dir;
           }
@@ -824,7 +875,7 @@
         <div class="stat-card"><div class="stat-val">${weaponCount}</div><div class="stat-lbl">${esc(t.statWeapons)}</div></div>
         <div class="stat-card"><div class="stat-val">${DB.armorSets.length}</div><div class="stat-lbl">${esc(t.statArmor)}</div></div>
         <div class="stat-card"><div class="stat-val">${DB.bosses.length}</div><div class="stat-lbl">${esc(t.statBosses)}</div></div>
-        <div class="stat-card"><div class="stat-val">${DB.shop.length}</div><div class="stat-lbl">${esc(t.statShop)}</div></div>
+        <div class="stat-card"><div class="stat-val">${DB.shop.length + ((DB.undeadMerchant?.shops?.weapons?.length || 0) + (DB.undeadMerchant?.shops?.magic?.length || 0) + (DB.undeadMerchant?.shops?.consumables?.length || 0))}</div><div class="stat-lbl">${esc(t.statShop)}</div></div>
         <div class="stat-card"><div class="stat-val">4</div><div class="stat-lbl">${esc(t.statLangs)}</div></div>
       </section>
 
@@ -1012,13 +1063,14 @@
     const st = item.stats || {};
     const badges = [];
     if (st.damage) badges.push(`<span class="badge badge-dmg">${st.damage} ${esc(st.damageType || '')}</span>`);
+    if (st.armorPen) badges.push(`<span class="badge badge-ap">${st.armorPen} AP</span>`);
     if (st.defense) badges.push(`<span class="badge badge-def">${st.defense} ${esc(t.def)}</span>`);
     if (st.mana) badges.push(`<span class="badge badge-mana">${st.mana} ${esc(t.mana)}</span>`);
     if (st.healLife) badges.push(`<span class="badge badge-craft">+${st.healLife} ${esc(t.hp)}</span>`);
     if (st.healMana) badges.push(`<span class="badge badge-mana">+${st.healMana} ${esc(t.mana)}</span>`);
     if (st.foodMinutes) badges.push(`<span class="badge badge-gold">WellFed3 • ${st.foodMinutes}${esc(t.mins)}</span>`);
     if (item.recipes && item.recipes.length) badges.push(`<span class="badge badge-craft">⚒ Craft</span>`);
-    if (item.shopPrice) badges.push(`<span class="badge badge-gold">🛒 Shop</span>`);
+    if (item.shopPrice || item.merchantShop) badges.push(`<span class="badge badge-gold">🛒 Shop</span>`);
 
     const snippet = stripTerrariaTags(item.tooltips[lang] || item.tooltips.en || '').split('\n')[0];
 
@@ -1130,21 +1182,16 @@
 
   function renderAnorLondo() {
     const t = T();
-    return `
-      <div class="section-header">
-        <h1>${esc(t.anorTitle)}</h1>
-        <p>${esc(t.anorSub)}</p>
-      </div>
+    const um = DB.undeadMerchant || { sprite: 'assets/sprites/npcs/UndeadMerchant.png', headSprite: 'assets/sprites/npcs/UndeadMerchant_Head.png', shops: { weapons: [], magic: [], consumables: [] } };
+    const mTabs = [
+      ['weapons', `🗡️ ${t.merchantTabWeapons || 'Weapons'} (${um.shops.weapons.length})`],
+      ['magic', `🔮 ${t.merchantTabMagic || 'Magic & Miracles'} (${um.shops.magic.length})`],
+      ['consumables', `💣 ${t.merchantTabConsumables || 'Consumables'} (${um.shops.consumables.length})`],
+    ];
+    const mList = um.shops[activeMerchantTab] || um.shops.weapons;
+    const stageLabels = t.stageLabels || { 1: 'Stage 1', 2: 'Stage 2', 3: 'Stage 3', 4: 'Stage 4' };
 
-      <section class="qs-grid">
-        ${t.anorFeatures.map(f => `
-          <div class="qs-card">
-            <h3>${esc(f.title)}</h3>
-            <p>${esc(f.text)}</p>
-          </div>
-        `).join('')}
-      </section>
-
+    const gwyndolinSectionHtml = `
       <section class="darkmoon-panel npc-spotlight">
         <div class="npc-visual-duo">
           <div class="parlor-portrait-frame" style="width:108px;height:108px;margin:0;">
@@ -1217,6 +1264,101 @@
           </tbody>
         </table>
       </div>
+    `;
+
+    const merchantSectionHtml = `
+      <section class="darkmoon-panel npc-spotlight">
+        <div class="npc-visual-duo">
+          <div class="parlor-portrait-frame" style="width:108px;height:108px;margin:0;">
+            <img src="${esc(um.portrait || 'assets/ui/UndeadMerchantPortrait.png')}" alt="Undead Merchant" class="pixel"
+                 onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='assets/ui/UndeadMerchantPortrait.jpg';}else if(this.dataset.fb==='1'){this.dataset.fb='2';this.classList.add('portrait-fallback');this.src='${esc(um.headSprite)}';}" />
+          </div>
+          <div class="npc-walk-stage" title="${esc(t.merchantSpriteHint || 'Click: Walk / Sit')}">
+            <canvas class="npc-anim-canvas" data-npc-anim="UndeadMerchant"
+                    data-src="${esc(um.sprite)}"
+                    data-w="108" data-h="108"></canvas>
+            <span class="npc-walk-caption">${esc(t.merchantSpriteTag || 'Undead Merchant')}</span>
+          </div>
+        </div>
+        <div>
+          <h2 style="margin:0 0 6px;color:var(--gold-bright);">${esc(t.merchantNpcTitle || 'Undead Merchant')}</h2>
+          <p style="margin:0;color:var(--text-muted);">${esc(t.merchantNpcDesc || '')}</p>
+          <div class="mood-pills">
+            <span class="mood-pill mood-love">💚 ${esc(t.moodLoves)}: ${esc(t.merchantMoodLoves || '')}</span>
+            <span class="mood-pill mood-like">💙 ${esc(t.moodLikes)}: ${esc(t.merchantMoodLikes || '')}</span>
+            <span class="mood-pill mood-hate">❤️ ${esc(t.moodHates)}: ${esc(t.merchantMoodDislikes || '')}</span>
+          </div>
+          <div class="boss-summon" style="margin-top:12px;margin-bottom:0;">
+            <strong>🛒</strong> ${esc(t.merchantSpawnNote || '')}
+          </div>
+        </div>
+      </section>
+
+      <div class="section-header">
+        <h1>${esc(t.merchantShopTitle || "Undead Merchant's Shop")}</h1>
+      </div>
+
+      <div class="merchant-shop-tabs">
+        ${mTabs.map(([k, lbl]) => `
+          <button class="filter-pill ${activeMerchantTab === k ? 'active' : ''}" data-merchant-tab="${k}">${esc(lbl)}</button>
+        `).join('')}
+      </div>
+
+      <div class="shop-table-wrap">
+        <table class="shop-table">
+          <thead>
+            <tr>
+              <th>${esc(t.shopItemCol)}</th>
+              <th>${esc(t.shopPriceCol)}</th>
+              <th>${esc(t.merchantStageCol || 'Stage')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${mList.map(s => {
+              const it = itemById[s.id];
+              if (!it) return '';
+              const stLabel = stageLabels[s.stage] || `Stage ${s.stage}`;
+              return `<tr class="shop-row" data-open-item="${it.id}">
+                <td class="shop-item-cell">
+                  ${renderMiniSpriteHtml(it, 32)}
+                  <span class="rare-${it.stats.rare || 'White'}">${esc(it.names[lang] || it.names.en)}</span>
+                </td>
+                <td>${formatCoins(s.price)}</td>
+                <td><span class="stage-badge stage-${s.stage}">${esc(stLabel)}</span></td>
+              </tr>`;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+
+    return `
+      <div class="section-header">
+        <h1>${esc(t.anorTitle)}</h1>
+        <p>${esc(t.anorSub)}</p>
+      </div>
+
+      <section class="qs-grid">
+        ${t.anorFeatures.map(f => `
+          <div class="qs-card">
+            <h3>${esc(f.title)}</h3>
+            <p>${esc(f.text)}</p>
+          </div>
+        `).join('')}
+      </section>
+
+      <div class="anor-npc-switcher">
+        <button class="anor-npc-btn ${activeAnorNpc === 'gwyndolin' ? 'active' : ''}" data-anor-npc="gwyndolin">
+          <img src="${esc(isWinterTheme ? (DB.meta.gwyndolinHeadWinter || DB.meta.gwyndolinHead) : DB.meta.gwyndolinHead)}" class="pixel" alt="" />
+          <span>${esc(t.anorNpcGwyndolin || 'Dark Sun Gwyndolin')} (${DB.shop.length})</span>
+        </button>
+        <button class="anor-npc-btn ${activeAnorNpc === 'merchant' ? 'active' : ''}" data-anor-npc="merchant">
+          <img src="${esc(um.headSprite)}" class="pixel" alt="" />
+          <span>${esc(t.anorNpcMerchant || 'Undead Merchant (DS3)')} (${um.shops.weapons.length + um.shops.magic.length + um.shops.consumables.length})</span>
+        </button>
+      </div>
+
+      ${activeAnorNpc === 'merchant' ? merchantSectionHtml : gwyndolinSectionHtml}
     `;
   }
 
@@ -1308,9 +1450,16 @@
       </div>
       <div class="buff-grid">
         ${DB.buffs.map(b => `
-          <div class="buff-card">
-            <h4>✦ ${esc(b.names[lang] || b.names.en)}</h4>
-            <p>${esc(b.desc[lang] || b.desc.en)}</p>
+          <div class="buff-card ${b.debuff ? 'is-debuff' : ''}">
+            <div class="buff-icon-box">
+              ${b.icon
+                ? `<img src="${esc(b.icon)}" alt="" class="pixel" loading="lazy" />`
+                : `<span class="buff-icon-fallback">${b.debuff ? '☠' : '✦'}</span>`}
+            </div>
+            <div class="buff-card-body">
+              <h4>${esc(b.names[lang] || b.names.en)}</h4>
+              <p>${esc(b.desc[lang] || b.desc.en)}</p>
+            </div>
           </div>
         `).join('')}
       </div>
@@ -1787,6 +1936,7 @@
 
     const statPills = [];
     if (st.damage) statPills.push(`<div class="boss-stat-chip">${esc(t.dmg)}: <strong>${st.damage} (${esc(st.damageType || '')})</strong></div>`);
+    if (st.armorPen) statPills.push(`<div class="boss-stat-chip">${esc(t.ap || 'Armor Pen')}: <strong>${st.armorPen}</strong></div>`);
     if (st.defense) statPills.push(`<div class="boss-stat-chip">${esc(t.def)}: <strong>${st.defense}</strong></div>`);
     if (st.crit) statPills.push(`<div class="boss-stat-chip">${esc(t.crit)}: <strong>+${st.crit}%</strong></div>`);
     if (st.knockBack) statPills.push(`<div class="boss-stat-chip">${esc(t.kb)}: <strong>${st.knockBack}</strong></div>`);
@@ -1832,6 +1982,16 @@
         <div class="modal-section">
           <h4>${esc(t.modalShop)}</h4>
           <p style="margin:0;font-size:0.95rem;">${formatCoins(item.shopPrice)}</p>
+        </div>
+      ` : ''}
+
+      ${item.merchantShop ? `
+        <div class="modal-section">
+          <h4>${esc(t.modalMerchantShop || 'Undead Merchant Price')}</h4>
+          <p style="margin:0;font-size:0.95rem;display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <span>${formatCoins(item.merchantShop.price)}</span>
+            <span class="stage-badge stage-${item.merchantShop.stage}">${esc((t.stageLabels && t.stageLabels[item.merchantShop.stage]) || ('Stage ' + item.merchantShop.stage))}</span>
+          </p>
         </div>
       ` : ''}
 
@@ -2043,6 +2203,20 @@
     const loreBtn = e.target.closest('[data-lore]');
     if (loreBtn) {
       activeLoreKey = loreBtn.dataset.lore;
+      render();
+      return;
+    }
+
+    const anorNpcBtn = e.target.closest('[data-anor-npc]');
+    if (anorNpcBtn) {
+      activeAnorNpc = anorNpcBtn.dataset.anorNpc;
+      render();
+      return;
+    }
+
+    const merchTabBtn = e.target.closest('[data-merchant-tab]');
+    if (merchTabBtn) {
+      activeMerchantTab = merchTabBtn.dataset.merchantTab;
       render();
       return;
     }

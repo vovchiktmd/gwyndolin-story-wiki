@@ -2538,3 +2538,126 @@ html.winter-theme .music-circle-btn {
     animation: none;
   }
 }
+
+/* ==========================================================================
+   V4.3 ADDITIONS: ARMOR PEN BADGE, BUFF ICONS & UNDEAD MERCHANT 3-TAB SHOP
+   ========================================================================== */
+.badge-ap {
+  background: rgba(255, 206, 92, 0.14);
+  border-color: rgba(255, 206, 92, 0.42);
+  color: #ffe299;
+}
+
+.buff-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.buff-card.is-debuff {
+  border-color: rgba(224, 72, 86, 0.42);
+}
+
+.buff-card.is-debuff h4 {
+  color: #ff9aa3;
+}
+
+.buff-icon-box {
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  border-radius: 7px;
+  background: radial-gradient(circle, rgba(212, 175, 90, 0.14) 0%, rgba(9, 7, 17, 0.92) 78%);
+  border: 1px solid rgba(212, 175, 90, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  padding: 2px;
+}
+
+.buff-card.is-debuff .buff-icon-box {
+  border-color: rgba(224, 72, 86, 0.55);
+  background: radial-gradient(circle, rgba(224, 72, 86, 0.16) 0%, rgba(12, 7, 15, 0.94) 78%);
+}
+
+.buff-icon-box img {
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+}
+
+.buff-icon-fallback {
+  font-size: 1.05rem;
+  color: var(--gold-bright);
+}
+
+.buff-card.is-debuff .buff-icon-fallback {
+  color: #ff7a86;
+}
+
+.buff-card-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.anor-npc-switcher {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 20px;
+}
+
+.anor-npc-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 18px;
+  border-radius: 9px;
+  background: var(--bg-panel-2);
+  border: 1.5px solid var(--border-subtle);
+  color: var(--text-muted);
+  font-family: 'Cinzel', 'Georgia', serif;
+  font-size: 0.94rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.anor-npc-btn img {
+  width: 26px;
+  height: 26px;
+  object-fit: contain;
+}
+
+.anor-npc-btn:hover {
+  border-color: var(--gold);
+  color: var(--gold-bright);
+}
+
+.anor-npc-btn.active {
+  background: linear-gradient(180deg, rgba(212, 175, 90, 0.24) 0%, rgba(140, 102, 36, 0.28) 100%);
+  border-color: var(--gold-bright);
+  color: var(--gold-bright);
+  box-shadow: 0 0 18px rgba(212, 175, 90, 0.24);
+}
+
+.merchant-shop-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.stage-badge {
+  display: inline-block;
+  padding: 3px 9px;
+  border-radius: 6px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  border: 1px solid transparent;
+}
+.stage-1 { background: rgba(150, 255, 150, 0.12); border-color: rgba(150, 255, 150, 0.35); color: #a8f5a8; }
+.stage-2 { background: rgba(158, 200, 255, 0.14); border-color: rgba(158, 200, 255, 0.40); color: #bfe0ff; }
+.stage-3 { background: rgba(255, 150, 150, 0.15); border-color: rgba(255, 150, 150, 0.42); color: #ffb3b3; }
+.stage-4 { background: rgba(255, 224, 118, 0.16); border-color: rgba(255, 224, 118, 0.45); color: #ffe58f; }
